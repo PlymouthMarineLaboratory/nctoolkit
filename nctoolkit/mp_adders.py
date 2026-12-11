@@ -3,6 +3,8 @@ from nctoolkit.api import open_data, open_thredds
 from nctoolkit.matchpoint import open_matchpoint
 import nctoolkit.api as api
 import xarray as xr
+from nctoolkit.mp_cells import cdo_settings
+from nctoolkit.runners import cdo_environment
 
 def match_points(
     ds=None,
@@ -67,6 +69,166 @@ def match_points(
     return mp.values
 
 
+# ---------------------------------------------------------------------------
+# keeping the commands still to be run on a dataset
+# ---------------------------------------------------------------------------
+
+# CDO operators that keep every time step of a file as it is. Commands made only of
+# these are left to run in the same CDO command that matches the points, with the
+# time steps wanted selected as the file is read. Any other command is run first.
+KEEP_TIME = {
+    "selname", "selvar", "delname", "delvar", "select", "delete",
+    "setrtomiss", "setctomiss", "setvrange", "setmissval", "setmisstoc", "setrtoc", "setrtoc2",
+    "setmisstonn", "setmisstodis",
+    "sellevidx", "sellevel", "selzaxisname", "topvalue", "bottomvalue", "invertlev",
+    "vertmean", "vertsum", "vertmin", "vertmax", "vertcum", "vertavg",
+    "expr", "aexpr", "exprf", "aexprf",
+    "mulc", "addc", "subc", "divc", "abs", "sqr", "sqrt", "exp", "ln", "log10",
+    "chname", "setname", "chunit", "setunit", "setattribute", "setcode", "setparam",
+    "sellonlatbox", "selindexbox", "masklonlatbox", "maskindexbox",
+    "remap", "remapbil", "remapnn", "remapdis", "remapcon", "remapcon2", "remaplaf", "remapbic",
+    "setgrid", "setgridtype",
+}
+
+# keys of select and delete that pick time steps
+TIME_KEYS = {
+    "date", "startdate", "enddate", "minute", "hour", "day", "month", "season", "year",
+    "dom", "timestep", "timestep_of_year", "timestepmask",
+}
+
+
+def pending(ds):
+    """Are there commands still to be run on ds?"""
+    return len(ds.history) > len(ds._hold_history)
+
+
+def keeps_time(chain):
+    """Does the CDO chain (a command without its files) keep every time step as it is?"""
+    import shlex
+
+    try:
+        tokens = shlex.split(chain)
+    except ValueError:
+        return False
+    if len(tokens) == 0 or tokens[0] != "cdo":
+        return False
+    for token in tokens[1:]:
+        if not token.startswith("-") or token.startswith("--"):
+            return False
+        parts = token[1:].split(",")
+        if parts[0] not in KEEP_TIME:
+            return False
+        if parts[0] in ["select", "delete"]:
+            for pp in parts[1:]:
+                if "=" in pp and pp.split("=")[0].strip().lower() in TIME_KEYS:
+                    return False
+    return True
+
+
+def clone(ds, files=None):
+    """
+    A copy of ds that keeps the commands still to be run on it, unlike copy(),
+    which runs them. files, if given, are the files of the copy. Further
+    commands are held until run() is called, whatever the session's setting.
+    """
+    import copy
+    from nctoolkit.session import append_safe
+
+    new = copy.deepcopy(ds)
+    # as copy() does, the copy keeps the files it shares with ds safe
+    for ff in new:
+        append_safe(ff)
+    for ff in new._safe:
+        append_safe(ff)
+    if getattr(new, "_mesh_file", None) is not None:
+        append_safe(new._mesh_file)
+    if new._weights is not None:
+        append_safe(new._weights)
+        append_safe(new._grid)
+    for key in list(new._atts):
+        new._atts[key] = [None, -1]
+    if files is not None:
+        new.current = list(files)
+    new._execute = False
+    return new
+
+
+def innermost(ds, command):
+    """
+    Put the CDO command command (e.g. "-select,timestep=1,2") first in the
+    commands still to be run on ds, so it is the first applied as each file is
+    read. A select of variables that comes first is folded into it, so that CDO
+    reads only those variables at those time steps.
+    """
+    if not pending(ds):
+        ds.cdo_command(command)
+        return
+    chain = ds.history[-1].rstrip()
+    last = chain.split(" ")[-1]
+    if command.startswith("-select,") and last.startswith("-selname,"):
+        names = last[len("-selname,"):]
+        chain = chain[: -len(last)].rstrip()
+        command = f"-select,name={names},{command[len('-select,'):]}"
+    ds.history[-1] = f"{chain} {command}"
+
+
+def through(ds, operator, ff):
+    """A shell command running the CDO operator operator (e.g. "showname") on ff,
+    after the commands still to be run on ds"""
+    chain = ds.history[-1] if pending(ds) else "cdo"
+    return chain.replace("cdo", f"cdo -s -L {operator}", 1) + f" {ff}"
+
+
+def probe(data, variables=None):
+    """
+    What data holds once its commands are run, from the first time step of its
+    first file: its variables, the levels of all of them, and a DataSet holding
+    the first level of each (variables only, if given), a template of its grid
+    """
+    import subprocess
+
+    first = clone(data, [data.current[0]])
+    # commands still to be run may change the variables or levels, so they are
+    # read from the first time step as it would be run. Otherwise the file's
+    # header is enough, and nothing need be read from a big file
+    lazy = pending(first)
+    if lazy:
+        innermost(first, "-select,timestep=1")
+
+    def run(operator):
+        if lazy:
+            command = through(first, operator, first.current[0])
+            # a time step of the data is read: in a chunk cache big enough for its chunks
+            env = cdo_environment(command, outputs=0)
+        else:
+            command = f"cdo -s {operator} {first.current[0]}"
+            env = None
+        done = subprocess.run(command, shell=True, capture_output=True, text=True, env=env)
+        if done.returncode != 0:
+            raise ValueError(f"Unable to read the data: {done.stderr.strip()[-500:]}")
+        return done.stdout
+
+    all_variables = sorted(set(run("showname").split()))
+    levels = sorted(set(float(x) for x in run("showlevel").split()))
+
+    if variables is not None:
+        for vv in variables:
+            if vv not in all_variables:
+                raise ValueError(f"{vv} is not a valid variable")
+
+    template = first
+    if lazy:
+        if variables is not None:
+            template.cdo_command(f"-selname,{','.join(variables)}")
+        template.cdo_command("-sellevidx,1")
+    else:
+        # one level of one step of the variables is all that is read
+        names = "" if variables is None else f"name={','.join(variables)},"
+        template.cdo_command(f"-select,{names}levidx=1,timestep=1")
+    template.run()
+    return all_variables, levels, template
+
+
 def add_data(self, x=None, variables=None, depths=None, nan=None, top=False, quiet = False, **kwargs):
     """
     Add dataset for matching
@@ -74,7 +236,8 @@ def add_data(self, x=None, variables=None, depths=None, nan=None, top=False, qui
     Parameters
     -------------
     x: nctoolkit dataset or str/list of file paths
-        Dataset or file(s) to match up with
+        Dataset or file(s) to match up with. Commands still to be run on a dataset are run
+        when the points are matched, along with the matching.
     variables: str or list
         Str or list of variables. All variables are matched up if this is not supplied.
     depths:  nctoolkit dataset or list giving depths
@@ -83,7 +246,7 @@ def add_data(self, x=None, variables=None, depths=None, nan=None, top=False, qui
         If this is not supplied nctoolkit will try to figure out what they are.
         Only required if carrying out vertical matchups.
     nan: float or list
-        Value or range of values to set to nan. Defaults to 0.
+        Value or range of values to set to nan. Defaults to None, so no values are set to nan.
         Only required if values in dataset need changed to missing
     top: bool
         Set to True if you want only the top/surface level of the dataset to be selected for matching.
@@ -91,9 +254,10 @@ def add_data(self, x=None, variables=None, depths=None, nan=None, top=False, qui
         Set to True to suppress output
 
     """
-    self.depths = None
+    if self.data is not None:
+        raise ValueError("You have already added data!")
 
-    invert = False
+    self.depths = None
 
     thredds = False
     try:
@@ -106,19 +270,55 @@ def add_data(self, x=None, variables=None, depths=None, nan=None, top=False, qui
     if depths is not None:
         self.add_depths(depths)
 
+    self.top = top
+
+    if variables is not None:
+        if isinstance(variables, str):
+            variables = [variables]
+
+    # the data, with the commands still to be run on it, which are run along with the matching
+    if isinstance(x, api.DataSet):
+        data = clone(x)
+    elif thredds:
+        data = clone(open_thredds(x, checks=False))
+    else:
+        data = clone(open_data(x, checks=False))
+
+    if len(kwargs) > 0:
+        try:
+            data.assign(**kwargs)
+        except Exception as e:
+            raise ValueError(f"Please check additional arguments supplied: {e}")
+
+    # commands that change the time steps are run first, as the time steps of the
+    # files are used to find those wanted
+    if pending(data) and not keeps_time(data.history[-1]):
+        with cdo_settings():
+            data.run()
+
+    try:
+        ds_variables, levels, self._template = probe(data, variables)
+    except ValueError as e:
+        if len(kwargs) > 0 and "is not a valid variable" not in str(e):
+            raise ValueError("Please check additional arguments supplied")
+        raise
+    self.data_variables = ds_variables
+    self.levels = levels
+
     ##need to figure out what depths are if they are not provided.
     if depths is None:
-        if thredds:
-            ds = open_thredds(x, checks=False)
-            ds = open_thredds(ds[0], checks=False)
-        else:
-            ds = open_data(x, checks=False)
-            ds = open_data(ds[0], checks=False)
-        if len(ds.levels) > 1:
-            if "e3t" in ds.variables:
-                ds_depths = ds.copy()
-                ds_depths.subset(time=0)
-                ds_depths.subset(variable="e3t")
+        if len(levels) > 1:
+            if "e3t" in ds_variables:
+                # the depth of each cell's centre, from the first time step
+                ds_depths = clone(data, [data.current[0]])
+                if pending(ds_depths):
+                    innermost(ds_depths, "-select,timestep=1")
+                    ds_depths.cdo_command("-selname,e3t")
+                else:
+                    # only e3t at the first step is read
+                    ds_depths.cdo_command("-select,name=e3t,timestep=1")
+                with cdo_settings():
+                    ds_depths.run()
                 ds1 = ds_depths.copy()
                 ds_depths.vertical_cumsum()
                 ds1.run()
@@ -126,17 +326,14 @@ def add_data(self, x=None, variables=None, depths=None, nan=None, top=False, qui
                 ds_depths.subtract(ds1)
                 self.depths = ds_depths.copy()
                 self.depths.rename({"e3t": "depth"})
+                self.depths.run()
                 if quiet is False:
                     print("Depths were derived from e3t variable.")
             else:
-                try:
-                    self.depths = ds.levels
-                    if quiet is False:
-                        print(f"Depths assumed to be {self.depths}")
-                except:
-                    raise ValueError(
-                        "Unable to derive depths from the dataset! Please provide them."
-                    )
+                self.depths = levels
+                self._depths_from_levels = True
+                if quiet is False:
+                    print(f"Depths assumed to be {self.depths}")
 
     if depths is None:
         if self.points is not None:
@@ -145,22 +342,7 @@ def add_data(self, x=None, variables=None, depths=None, nan=None, top=False, qui
                     "You cannot match depths without supplying dataset depths"
                 )
 
-    self.top = top
-
-    if variables is not None:
-        if isinstance(variables, str):
-            variables = [variables]
-
-    if self.data is not None:
-        raise ValueError("You have already added data!")
-
-    if thredds:
-        self.data = open_thredds(x, checks=False)
-        # ds_vars = open_thredds(self.data[0], checks = False)
-    else:
-        self.data = open_data(x, checks=False)
-        # ds_vars = open_data(self.data[0], checks = False)
-
+    self.data = data
 
     if variables is None:
         if quiet is False:
@@ -172,29 +354,32 @@ def add_data(self, x=None, variables=None, depths=None, nan=None, top=False, qui
 
     self.data_nan = nan
 
-    # figure out the time dim
+    # figure out the time dim, from the first file. The commands still to be run keep
+    # the time steps as they are, so the files' time steps are those matched
 
     if thredds:
         ds1 = open_thredds(self.data[0], checks=False)
     else:
         ds1 = open_data(self.data[0], checks=False)
+    ds1_xr = ds1.to_xarray()
     pos_times = [
         x
         for x in [
-            x for x in list(ds1.to_xarray().dims) if x in list(ds1.to_xarray().coords)
+            x for x in list(ds1_xr.dims) if x in list(ds1_xr.coords)
         ]
         if "time" in x
     ]
 
     if len(pos_times) != 1:
-        print(
-            "Unable to work out the name of time. Assuming no temporal matchups can occur."
-        )
+        if quiet is False:
+            print(
+                "Unable to work out the name of time. Assuming no temporal matchups can occur."
+            )
         self.temporal = False
 
+    df_times = None
     if self.temporal:
-        if len(pos_times) == 1:
-            time_name = pos_times[0]
+        time_name = pos_times[0]
 
         df_times = []
 
@@ -203,59 +388,32 @@ def add_data(self, x=None, variables=None, depths=None, nan=None, top=False, qui
                 ds_ff = open_thredds(ff)
             else:
                 ds_ff = open_data(ff, checks=False)
-            ds = ds_ff.to_xarray()
-            times = ds[time_name]
+            times = ds_ff.to_xarray()[time_name]
             days = [int(x.dt.day) for x in times]
             months = [int(x.dt.month) for x in times]
             years = [int(x.dt.year) for x in times]
             df_times.append(
                 pd.DataFrame({"day": days, "month": months, "year": years}).assign(
-                    path=ff
+                    path=ff, step=range(1, len(days) + 1)
                 )
             )
-        df_times = pd.concat(df_times)
-
-        x = list(set(df_times.path))
+        df_times = pd.concat(df_times).reset_index(drop=True)
 
     if len(self.data) > 12:
         if quiet is False:
             print("Finished checking file times.")
 
-    if thredds:
-        self.data = open_thredds(x, checks=False)
-    else:
-        self.data = open_data(x, checks=False)
-
-    # if invert:
-    #     self.depths.invert_levels()
-    #     self.data.invert_levels()
-    #     print("inverted")
-
     self.variables = variables
 
-    if len(kwargs) > 0:
-        try:
-            self.data.assign(**kwargs)
-            self.data.run()
-        except:
-            raise ValueError("Please check additional arguments supplied")
-
-    ds_variables = self.data.variables
-
-    if isinstance(variables, list):
-        for x in variables:
-            if x not in ds_variables:
-                raise ValueError(f"{x} is not a valid variable")
-    if self.temporal:
-        self.data_times = df_times
-    else:
-        self.data_times = None
+    self.data_times = df_times
 
     if self.temporal is False:
         if len(self.data) > 1:
             raise ValueError(
                 "You cannot provide more than one dataset without temporal information"
             )
+
+
 
 
 def add_depths(self, x=None):
@@ -276,14 +434,16 @@ def add_depths(self, x=None):
     if not isinstance(x, api.DataSet):
         self.depths = [y for y in x]
 
-    if not isinstance(x, list):
-        if len(x.variables) > 1:
-            raise ValueError("Depths file should only have one variable")
+    if isinstance(x, api.DataSet):
+        # running what is still to be run on x reads its files
+        with cdo_settings():
+            if len(x.variables) > 1:
+                raise ValueError("Depths file should only have one variable")
 
-        self.depths = x.copy()
-        if x.variables[0] != "depth":
-            self.depths.rename({x.variables[0]: "depth"})
-        self.depths.run()
+            self.depths = x.copy()
+            if x.variables[0] != "depth":
+                self.depths.rename({x.variables[0]: "depth"})
+            self.depths.run()
 
 
 def add_points(self, df=None, quiet=False):

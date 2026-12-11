@@ -17,6 +17,12 @@ class Matchpoint(object):
         self.top = True
         self.values = None
         self.max_extrap = 5
+        # what the data holds once its commands are run (see add_data)
+        self.data_variables = None
+        self.levels = []
+        self._template = None
+        # were the depths taken to be the levels?
+        self._depths_from_levels = False
 
     # Import any methods
 
