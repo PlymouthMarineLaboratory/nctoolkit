@@ -2,10 +2,13 @@
 import copy
 import os
 import re
+import shlex
 import subprocess
 import warnings
 
 import signal
+
+import numpy as np
 
 from nctoolkit.cleanup import cleanup
 from nctoolkit.flatten import str_flatten
@@ -19,6 +22,7 @@ from nctoolkit.session import (
     active_cdo,
 )
 from nctoolkit.temp_file import temp_file
+from nctoolkit.fuse import fuse, fuse_supported, fusion_failed
 
 from nctoolkit.show import nc_variables
 
@@ -165,6 +169,153 @@ def run_nco(command, target, out_file=None, overwrite=False):
     return target
 
 
+# CDI gives each 3D variable a chunk cache of 64 MB: chunks smaller than this are
+# decompressed once however CDO reads them
+CDI_CACHE = 64 * 1024**2
+# the most nctoolkit gives the cache of one variable
+MOST_CACHE = 2 * 1024**3
+# what one record read touches, by (path, modification time, size)
+_record_bytes = {}
+
+VERTICAL = {"siglay", "siglev", "depth", "deptht", "depthu", "depthv", "depthw", "lev", "level", "levels", "z", "nz", "plev", "height", "olevel"}
+
+
+def _vertical(nc, dim):
+    """Is the dimension dim of the open netCDF4 Dataset nc a vertical one?"""
+    if dim.lower() in VERTICAL:
+        return True
+    if dim in nc.variables:
+        coord = nc.variables[dim]
+        attrs = {x: str(coord.getncattr(x)).lower() for x in coord.ncattrs()}
+        if attrs.get("axis") == "z" or "positive" in attrs:
+            return True
+    return False
+
+
+def _chunk_profile(path):
+    """
+    (largest, held) for the netCDF file path: the bytes of the chunks CDO
+    decompresses to read one record (a level of a time step of a variable), for the
+    variable for which that is most, and summed over its variables, for those whose
+    chunks hold more than one record; (0, 0) if there are none (or path is not netCDF).
+
+    CDO reads a record at a time. A chunk holding many records (a whole 3D field, or
+    many time steps) is decompressed again for each of them unless the chunk cache
+    holds it: for eORCA025 output, 75 times a time step. Each variable has a cache of
+    its own, and what it holds stays until the file is closed.
+    """
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return (0, 0)
+    key = (path, stat.st_mtime, stat.st_size)
+    if key in _record_bytes:
+        return _record_bytes[key]
+    largest = 0
+    held = 0
+    try:
+        from netCDF4 import Dataset
+
+        with Dataset(path) as nc:
+            for var in nc.variables.values():
+                try:
+                    chunks = var.chunking()
+                    if not isinstance(chunks, list) or var.ndim < 2:
+                        continue
+                    # the horizontal dimensions are the last two, or the last one
+                    # for a mesh (e.g. FVCOM's node), whose second to last is vertical or time
+                    n_horizontal = 2
+                    before = var.dimensions[-2]
+                    if _vertical(nc, before) or "time" in before.lower() or nc.dimensions[before].isunlimited():
+                        n_horizontal = 1
+                    records = int(np.prod(chunks[:-n_horizontal], dtype="int64"))
+                    if records <= 1:
+                        continue
+                    horizontal = 1
+                    for size, chunk in zip(var.shape[-n_horizontal:], chunks[-n_horizontal:]):
+                        horizontal *= -(-size // chunk) * chunk
+                    found = records * horizontal * var.dtype.itemsize
+                    largest = max(largest, found)
+                    held += found
+                except Exception:
+                    continue
+    except Exception:
+        largest, held = 0, 0
+    _record_bytes[key] = (largest, held)
+    return (largest, held)
+
+
+def record_bytes(path):
+    """The most bytes of chunks CDO decompresses to read one record of a variable of path (see _chunk_profile)"""
+    return _chunk_profile(path)[0]
+
+
+def _memory():
+    """Bytes of physical memory, or None if unknown"""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def _concurrent():
+    """
+    How many CDO commands nctoolkit may be running at once: the cores option in a
+    worker of the pool run_this uses for the files of a multi-file dataset, otherwise
+    1 (nctoolkit runs a command at a time in the main process).
+    """
+    import multiprocessing
+
+    cores = session_info.get("cores", 1)
+    cores = max(1, cores if isinstance(cores, int) else 1)
+    try:
+        in_worker = multiprocessing.parent_process() is not None
+    except AttributeError:
+        in_worker = multiprocessing.current_process().name != "MainProcess"
+    return cores if in_worker else 1
+
+
+def cdo_environment(command, outputs=1):
+    """
+    The environment to run the CDO command in: None (as nctoolkit's own), or with
+    CDI_CHUNK_CACHE big enough for the chunks of its input files, where they are
+    bigger than CDI's own cache. It is set only if what the caches of all of the
+    command's input files could hold together fits in an eighth of the memory
+    (shared between the commands that may run at once, see _concurrent). A
+    CDI_CHUNK_CACHE set already is left as it is.
+
+    The input files are the existing files among the words of the command but the
+    last outputs of them (its output files: none for the likes of showlevel).
+    """
+    if "CDI_CHUNK_CACHE" in os.environ:
+        return None
+    try:
+        try:
+            words = shlex.split(command)
+        except ValueError:
+            words = command.split()
+        inputs = [x for x in words[1 : len(words) - outputs] if not x.startswith("-") and os.path.isfile(x)]
+        memory = _memory()
+        budget = MOST_CACHE * 2 if memory is None else memory // 8
+        budget = budget // _concurrent()
+        # the headers are read one by one, stopping once over the budget
+        big = []
+        for path in dict.fromkeys(inputs):
+            profile = _chunk_profile(path)
+            if profile[0] > CDI_CACHE:
+                big.append(profile)
+                if sum(x[1] for x in big) > budget:
+                    return None
+        if len(big) == 0:
+            return None
+        needed = max(x[0] for x in big) + 1024**2
+        if needed > MOST_CACHE:
+            return None
+        return dict(os.environ, CDI_CHUNK_CACHE=str(needed))
+    except Exception:
+        return None
+
+
 def run_shell(command):
     """
     Run a cdo command in its own process group and return (process, output)
@@ -181,6 +332,7 @@ def run_shell(command):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
+        env=cdo_environment(command),
     )
     active_cdo.add(out)
     try:
@@ -240,7 +392,23 @@ def run_cdo(command=None, target=None, out_file=None, overwrite=False, precision
         raise ValueError("The command does not start with cdo!")
 
     append_safe(target)
-    out, result = run_shell(command)
+
+    # selections straight after the input file are fused into one select, so that
+    # only what is selected is read. If select warns or fails, the command as it
+    # was is run instead, so that what goes wrong is reported as it always was
+    fused = command
+    if session_info.get("fuse_select", True) and fuse_supported():
+        fused = fuse(command)
+    if fused != command:
+        out, result = run_shell(fused)
+        if fusion_failed(out.returncode, result):
+            if os.path.exists(target):
+                os.remove(target)
+            out, result = run_shell(command)
+        else:
+            command = fused
+    else:
+        out, result = run_shell(command)
 
     # CDO 2.6.5 cannot write a history attribute that is too long (roughly over
     # 32 KB, e.g. when merging hundreds of files). It fails with a nonsensical

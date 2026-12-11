@@ -119,6 +119,7 @@ session_info["precision"] = None
 session_info["parallel"] = False
 session_info["progress"] = "on"
 session_info["checks"] = True
+session_info["fuse_select"] = True
 session_info["user"] = ""
 
 # get the cdo methods
@@ -184,6 +185,7 @@ def update_options(kwargs):
         "progress",
         "coast",
         "user",
+        "fuse_select",
     ]
 
     for key in kwargs:
@@ -191,7 +193,7 @@ def update_options(kwargs):
         if key not in valid_keys:
             raise AttributeError(key + " is not a valid option")
 
-        if key == "parallel" or key == "lazy" or key == "thread_safe":
+        if key == "parallel" or key == "lazy" or key == "thread_safe" or key == "fuse_select":
             if not isinstance(kwargs[key], bool):
                 raise TypeError(f"{key} should be boolean")
 
@@ -306,6 +308,9 @@ def options(**kwargs):
         Set  = "/foo" if you want to change the temporary directory used by nctoolkit to save temporary files.
         Set progress to "on" or "off" if you always or never want a progress bar to show when multi-file datasets are processed. This defaults to "auto", i.e.
         nctoolkit will automatically decide whether to show a progress bar based on the size of the ensemble.
+        Set fuse_select = False to stop nctoolkit combining consecutive selections, for example of variables and then times,
+        into one CDO select operator when it runs CDO. This defaults to True. Results are the same either way; combining
+        them means CDO only reads the parts of the files it needs.
 
     Examples
     ------------

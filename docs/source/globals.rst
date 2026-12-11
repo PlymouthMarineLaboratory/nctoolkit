@@ -57,6 +57,19 @@ is used, you can do this:
     nc.options(lazy = False)
 
 
+Combining selections
+---------------
+
+When you select variables and then times, levels or dates, for example with ``ds.subset(variables = "x")``
+followed by ``ds.subset(time = 0)``, nctoolkit combines the selections into one CDO ``select`` operator when it runs CDO.
+This means CDO only reads the parts of the files it needs, which can be much faster for large files.
+Results are the same either way. If you want to switch this off, you can do this:
+
+.. code:: ipython3
+
+    nc.options(fuse_select = False)
+
+
 Setting global settings using a configuration file
 ---------------
 
