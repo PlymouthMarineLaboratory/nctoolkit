@@ -1,5 +1,6 @@
 from nctoolkit.matchpoint import open_matchpoint
 from nctoolkit.fvcom import is_fvcom
+from nctoolkit.mp_adders import clone
 
 
 def match_points(
@@ -40,13 +41,14 @@ def match_points(
     top:    bool
         Set to True if you want only the top/surface level of the dataset to be selected for matching.
     nan: float or list
-        Value or range of values to set to nan. Defaults to 0.
+        Value or range of values to set to nan. Defaults to None, so no values are set to nan.
         Only required if values in dataset need changed to missing
     regrid: str
         Regridding method. Defaults to "bil". Options available are those in nctoolkit regrid method.
-        "nn" for nearest neighbour.
+        "nn" for nearest neighbour, which uses the value of the nearest grid cell (missing if that cell is missing).
     max_extrap: float
         Maximum distance for extrapolation. Defaults to 5.
+        With depths, each point is matched with the first time step of its date in the dataset.
     quiet: bool
         Set to True to suppress output
     kwargs: kwargs
@@ -61,8 +63,9 @@ def match_points(
     if max_extrap < 0:
         raise ValueError("max_extrap must not be negative")
 
-    self.run()
-    ds = self.copy()
+    # the commands still to be run on the dataset are run along with the matching,
+    # so the whole dataset is not written out first
+    ds = clone(self)
 
     mp = open_matchpoint()
 
@@ -100,6 +103,9 @@ def match_points(
                 ds_depths = ds.copy()
                 ds_depths.fvcom_thickness = None
                 ds_depths.subset(variables=thickness)
+                # one time mean of all the files (now only the points)
+                if len(ds_depths) > 1:
+                    ds_depths.merge("time")
                 ds_depths.tmean()
                 ds_depths.run()
                 ds_half = ds_depths.copy()
