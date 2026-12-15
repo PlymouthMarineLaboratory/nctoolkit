@@ -37,10 +37,12 @@ jobs:
 
       - name: Install WeasyPrint's system dependencies
         run: |
+          # Recent WeasyPrint only needs Pango (and HarfBuzz's subsetter).
+          # The old cairo / gdk-pixbuf packages it used to need were renamed
+          # or dropped on newer ubuntu-latest images, which made apt exit 100.
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0 \
-            libgdk-pixbuf2.0-0 libcairo2 shared-mime-info
+            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
 
       - name: Install WeasyPrint
         run: pip install weasyprint
