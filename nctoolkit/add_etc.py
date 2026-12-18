@@ -5,7 +5,7 @@ import pandas as pd
 
 
 from nctoolkit.cleanup import cleanup
-from nctoolkit.runthis import run_cdo, tidy_command
+from nctoolkit.runthis import run_cdo, tidy_command, run_file, drop_corrupt
 from nctoolkit.session import session_info, append_safe, remove_safe
 from nctoolkit.show import nc_variables, nc_times
 from nctoolkit.temp_file import temp_file
@@ -341,14 +341,18 @@ def operation(self, method="mul", ff=None, var=None):
         if session_info["lazy"] is False:
             new_files = []
             new_commands = []
+            corrupt = []
 
             for FF in self:
                 target = temp_file(".nc")
                 the_command = cdo_command.replace("infile09178", FF) + " " + target
                 the_command = tidy_command(the_command)
-                target = run_cdo(the_command, target, precision=self._precision)
+                target = run_file(self, FF, the_command, target, corrupt)
+                if target is None:
+                    continue
                 new_files.append(target)
                 new_commands.append(the_command)
+            drop_corrupt(self, corrupt)
 
             for cc in new_commands:
                 self.history.append(cc.replace("  ", " "))

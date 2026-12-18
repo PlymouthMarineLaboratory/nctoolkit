@@ -1,7 +1,7 @@
 import copy
 
 from nctoolkit.cleanup import cleanup
-from nctoolkit.runthis import run_cdo, tidy_command
+from nctoolkit.runthis import run_cdo, tidy_command, run_file, drop_corrupt
 from nctoolkit.show import nc_years
 from nctoolkit.temp_file import temp_file
 from nctoolkit.session import remove_safe
@@ -61,6 +61,7 @@ def phenology(self, var=None, metric=None, p=None):
     if metric == "peak":
         new_files = []
         new_commands = []
+        corrupt = []
 
         for ff in self:
             target = temp_file(".nc")
@@ -71,10 +72,13 @@ def phenology(self, var=None, metric=None, p=None):
             )
 
             command = tidy_command(command)
-            target = run_cdo(command, target=target, precision=self._precision)
+            target = run_file(self, ff, command, target, corrupt)
+            if target is None:
+                continue
 
             new_files.append(target)
             new_commands.append(command)
+        drop_corrupt(self, corrupt)
 
         self.history.append(new_commands)
         self._hold_history = copy.deepcopy(self.history)
@@ -106,6 +110,7 @@ def phenology(self, var=None, metric=None, p=None):
         start = (p) / 100
         new_files = []
         new_commands = []
+        corrupt = []
 
         for ff in self:
             target = temp_file(".nc")
@@ -117,10 +122,13 @@ def phenology(self, var=None, metric=None, p=None):
             )
 
             command = tidy_command(command)
-            target = run_cdo(command, target=target, precision=self._precision)
+            target = run_file(self, ff, command, target, corrupt)
+            if target is None:
+                continue
 
             new_files.append(target)
             new_commands.append(command)
+        drop_corrupt(self, corrupt)
 
         self.history.append(new_commands)
         self._hold_history = copy.deepcopy(self.history)

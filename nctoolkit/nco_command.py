@@ -3,7 +3,14 @@ import warnings
 
 from nctoolkit.cleanup import cleanup
 from nctoolkit.flatten import str_flatten
-from nctoolkit.runthis import run_nco
+from nctoolkit.runthis import (
+    run_nco,
+    run_file,
+    drop_corrupt,
+    drop_unreadable,
+    is_corrupt_member,
+)
+from nctoolkit.runners import CorruptFileError
 from nctoolkit.temp_file import temp_file
 from nctoolkit.session import (
     remove_safe,
@@ -63,6 +70,7 @@ def nco_command(self, command=None, ensemble=False):
     new_commands = []
 
     target_list = []
+    corrupt = []
 
     if (ensemble is False) or (len(self) == 1):
         if cores > 1:
@@ -84,8 +92,17 @@ def nco_command(self, command=None, ensemble=False):
                         )
                         new_commands.append(the_command)
 
-                    for v in results:
-                        target_list.append(v.get())
+                    for ff, target, the_command, v in zip(
+                        self, list(targets), list(new_commands), results
+                    ):
+                        try:
+                            target_list.append(v.get())
+                        except CorruptFileError:
+                            if not is_corrupt_member(self, ff):
+                                raise
+                            corrupt.append(ff)
+                            remove_safe(target)
+                            new_commands.remove(the_command)
             except BaseException:
                 for target in targets:
                     remove_safe(target)
@@ -99,7 +116,17 @@ def nco_command(self, command=None, ensemble=False):
                 the_command = f"{command} {ff} {target}"
                 the_command = the_command.replace("  ", " ")
 
-                target = run_nco(the_command, target=target)
+                try:
+                    result = run_file(self, ff, the_command, target, corrupt, nco=True)
+                except BaseException:
+                    # target is no longer needed, nor is anything named after it,
+                    # such as the temp files NCO leaves when it fails
+                    remove_safe(target)
+                    raise
+                if result is None:
+                    remove_safe(target)
+                    continue
+                target = result
 
                 new_files.append(target)
                 new_commands.append(the_command)
@@ -113,10 +140,19 @@ def nco_command(self, command=None, ensemble=False):
         the_command = f"{command} {files} {target}"
         the_command = the_command.replace("  ", " ")
 
-        target = run_nco(the_command, target=target)
+        # if this fails because files cannot be read, drop them and run it again
+        try:
+            target = run_nco(the_command, target=target)
+        except CorruptFileError:
+            remove_safe(target)
+            if not drop_unreadable(self, "NCO"):
+                raise
+            return nco_command(self, command, ensemble=ensemble)
 
         new_files.append(target)
         new_commands.append(the_command)
+
+    drop_corrupt(self, corrupt, "NCO")
 
     if cores == 1 or ensemble:
         self.current = new_files

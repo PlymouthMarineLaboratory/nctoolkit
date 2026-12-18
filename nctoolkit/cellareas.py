@@ -2,7 +2,7 @@ import copy
 
 from nctoolkit.cleanup import cleanup
 from nctoolkit.session import remove_safe
-from nctoolkit.runthis import tidy_command, run_cdo
+from nctoolkit.runthis import tidy_command, run_cdo, run_file, drop_corrupt
 from nctoolkit.show import nc_variables
 from nctoolkit.temp_file import temp_file
 
@@ -45,6 +45,7 @@ def cell_area(self, join=True):
     if join:
         new_files = []
         new_commands = []
+        corrupt = []
 
         for ff in self:
             if "cell_area" in nc_variables(ff):
@@ -54,11 +55,14 @@ def cell_area(self, join=True):
 
             cdo_command = f"cdo -merge {ff} -gridarea {ff} {target}"
             cdo_command = tidy_command(cdo_command)
-            target = run_cdo(cdo_command, target, precision=self._precision)
+            target = run_file(self, ff, cdo_command, target, corrupt)
+            if target is None:
+                continue
 
             new_files.append(target)
 
             new_commands.append(cdo_command)
+        drop_corrupt(self, corrupt)
 
         for x in new_commands:
             self.history.append(x)

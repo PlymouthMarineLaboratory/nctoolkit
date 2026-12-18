@@ -1,7 +1,7 @@
 import copy
 
 from nctoolkit.cleanup import cleanup
-from nctoolkit.runthis import run_cdo, tidy_command
+from nctoolkit.runthis import run_cdo, tidy_command, run_file, drop_corrupt
 from nctoolkit.temporals import *
 from nctoolkit.temp_file import temp_file
 from nctoolkit.session import remove_safe
@@ -715,6 +715,7 @@ def tpercentile(self, p=None, over="time", align="right"):
 
     new_files = []
     new_commands = []
+    corrupt = []
     for ff in self:
         target = temp_file("nc")
 
@@ -733,9 +734,12 @@ def tpercentile(self, p=None, over="time", align="right"):
         )
 
         cdo_command = tidy_command(cdo_command)
-        target = run_cdo(cdo_command, target, precision=self._precision)
+        target = run_file(self, ff, cdo_command, target, corrupt)
+        if target is None:
+            continue
         new_files.append(target)
         new_commands.append(cdo_command)
+    drop_corrupt(self, corrupt)
 
     self.history += new_commands
     self._hold_history = copy.deepcopy(self.history)

@@ -3,7 +3,8 @@ import warnings
 
 from nctoolkit.cleanup import cleanup
 from nctoolkit.flatten import str_flatten
-from nctoolkit.runthis import run_nco
+from nctoolkit.runthis import run_nco, drop_unreadable
+from nctoolkit.runners import CorruptFileError
 from nctoolkit.temp_file import temp_file
 from nctoolkit.session import get_safe, remove_safe
 
@@ -74,8 +75,14 @@ def ensemble_nco(self, method, ignore_time=False):
     else:
         nco_command = f'ncra -y {method} {str_flatten(ff_ensemble, " ")} {target}'
 
-    # run the call
-    target = run_nco(nco_command, target)
+    # run the call. If it fails because files cannot be read, drop them and run it
+    # again on the rest
+    try:
+        target = run_nco(nco_command, target)
+    except CorruptFileError:
+        if not drop_unreadable(self, "NCO"):
+            raise
+        return ensemble_nco(self, method, ignore_time=ignore_time)
 
     remove_target = False
     if target in get_safe():
