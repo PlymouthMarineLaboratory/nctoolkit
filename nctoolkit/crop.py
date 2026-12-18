@@ -6,7 +6,7 @@ import numbers
 from nctoolkit.cleanup import cleanup
 from nctoolkit.flatten import str_flatten
 from nctoolkit.fvcom import is_fvcom
-from nctoolkit.runthis import run_nco, tidy_command
+from nctoolkit.runthis import run_nco, tidy_command, run_file, drop_corrupt
 from nctoolkit.temp_file import temp_file
 from nctoolkit.session import remove_safe
 
@@ -101,6 +101,7 @@ def crop(self, lon=[-180, 180], lat=[-90, 90], nco=False, nco_vars=None):
 
     new_files = []
     new_commands = []
+    corrupt = []
 
     for ff in self:
         # find the names of lonlat
@@ -182,11 +183,14 @@ def crop(self, lon=[-180, 180], lat=[-90, 90], nco=False, nco_vars=None):
                 + target
             )
 
-        target = run_nco(nco_command, target)
+        target = run_file(self, ff, nco_command, target, corrupt, nco=True)
+        if target is None:
+            continue
 
         new_commands.append(nco_command)
 
         new_files.append(target)
+    drop_corrupt(self, corrupt, "NCO")
 
     self.history += new_commands
     self._hold_history = copy.deepcopy(self.history)

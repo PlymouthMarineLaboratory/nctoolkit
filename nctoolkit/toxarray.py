@@ -1,6 +1,8 @@
 from datetime import datetime
 import xarray as xr
 
+from nctoolkit.runthis import drop_unreadable
+
 
 def to_xarray(self, decode_times=True, **kwargs):
     """
@@ -131,7 +133,14 @@ def to_dataframe(self, decode_times=True, drop_bnds = True, **kwargs):
     >>> ds.to_dataframe()
 
     """
-    df = self.to_xarray(decode_times=decode_times, **kwargs).to_dataframe()
+    try:
+        df = self.to_xarray(decode_times=decode_times, **kwargs).to_dataframe()
+    except Exception as e:
+        # xarray reads the data only now: if files cannot be read, drop them from
+        # the dataset and read the rest
+        if "HDF error" not in str(e) or not drop_unreadable(self, "xarray"):
+            raise
+        df = self.to_xarray(decode_times=decode_times, **kwargs).to_dataframe()
     df = df.reset_index()
     if drop_bnds:
         df = df.drop(columns=[col for col in df.columns if 'bnds' in col])

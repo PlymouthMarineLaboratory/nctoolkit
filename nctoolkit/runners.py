@@ -26,6 +26,43 @@ from nctoolkit.fuse import fuse, fuse_supported, fusion_failed
 
 from nctoolkit.show import nc_variables
 
+# how an HDF error came about, by the tool that read the files
+HDF_HOW = {
+    "CDO": "when running CDO",
+    "NCO": "when running NCO",
+    "xarray": "when reading with xarray",
+}
+
+
+def hdf_message(tool="CDO"):
+    """The error message for an HDF error from tool (see HDF_HOW)"""
+    return (
+        f"HDF error {HDF_HOW[tool]}. Check if files are corrupt using the is_corrupt "
+        "method, and consider running the check method"
+    )
+
+
+HDF_MESSAGE = hdf_message("CDO")
+
+
+class CorruptFileError(ValueError):
+    """
+    CDO reported an HDF error, so an input file is probably corrupt
+
+    A ValueError, so code catching ValueError still catches it. run_this drops
+    the files of a multi-file dataset that cause it (see unreadable)
+    """
+
+
+def unreadable(ff):
+    """
+    Can CDO not read all of the data in the file ff? info reads every record, so
+    this finds corrupt (compressed) data, not only a corrupt header
+    """
+    out, result = run_shell(f"cdo -s info {shlex.quote(ff)} > /dev/null")
+    return out.returncode != 0
+
+
 def ignore_warning(x):
     text = re.compile("remap weights from .* not used")
     if len(text.findall(x)) > 0:
@@ -143,12 +180,21 @@ def run_nco(command, target, out_file=None, overwrite=False):
             out, result1 = run_shell(command)
             if "ERROR" in str(result1):
                 remove_safe(target)
-                raise ValueError(
+                message = (
                     str(result1).replace("b'", "").replace("\\n", "").replace("'", "")
                 )
+                # an HDF error means an input file is probably corrupt
+                if "HDF error" in str(result1):
+                    raise CorruptFileError(message)
+                raise ValueError(message)
             session_info["temp_dir"] = "/var/tmp/"
             if "Warning:" in str(result1):
                 warnings.warn(message=f"NCO warning: {str(result1)}")
+        elif "HDF error" in str(result):
+            remove_safe(target)
+            raise CorruptFileError(
+                str(result).replace("b'", "").replace("\\n", "").replace("'", "")
+            )
     else:
         if "Warning:" in str(result):
             warnings.warn(message=f"NCO warning: {str(result)}")
@@ -500,11 +546,18 @@ def run_cdo(command=None, target=None, out_file=None, overwrite=False, precision
         ):
             remove_safe(target)
             remove_safe(start_target)
-            raise ValueError(
-                "HDF error when running CDO. Check if files are corrupt using the is_corrupt method, and consider running the check method"
-            )
+            if "HDF error" in str(result):
+                raise CorruptFileError(HDF_MESSAGE)
+            raise ValueError(HDF_MESSAGE)
         else:
             return out_file
+
+    # an HDF error means an input file is probably corrupt. CDO may have written part
+    # of the output, so it is no longer safe and cleanup will remove it
+    if "HDF error" in str(result):
+        remove_safe(target)
+        remove_safe(start_target)
+        raise CorruptFileError(HDF_MESSAGE)
 
     if ("sellonlat" in command) and ("std::bad_alloc" in str(result)):
         remove_safe(target)
@@ -664,11 +717,6 @@ def run_cdo(command=None, target=None, out_file=None, overwrite=False, precision
             command = command.replace(target, new_target)
             target = new_target
             append_safe(target)
-
-            if "HDF error" in str(result):
-                raise ValueError(
-                    "HDF error when running CDO. Check if files are corrupt using the is_corrupt method, and consider running the check method"
-                )
 
             out, result1 = run_shell(command)
             if (

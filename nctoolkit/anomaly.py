@@ -3,12 +3,18 @@ import os
 
 from nctoolkit.api import open_data
 from nctoolkit.cleanup import cleanup
-from nctoolkit.runthis import run_cdo, tidy_command
+from nctoolkit.runthis import (
+    run_cdo,
+    tidy_command,
+    run_file,
+    drop_corrupt,
+    is_corrupt_member,
+)
 from nctoolkit.show import nc_years
 from nctoolkit.temp_file import temp_file
 from nctoolkit.session import remove_safe, session_info, nc_safe_par, nc_safe, mp
 from nctoolkit.api import options
-from nctoolkit.runners import ann_anomaly
+from nctoolkit.runners import ann_anomaly, CorruptFileError
 
 
 
@@ -133,8 +139,12 @@ def annual_anomaly(self, baseline=None, metric="absolute", window=1, align="righ
         # results are collected in the order of the input files
         new_files = []
         new_commands = []
-        for v in results:
+        corrupt = []
+        for ff, v in zip(self, results):
             out = v.get()
+            if isinstance(out, CorruptFileError) and is_corrupt_member(self, ff):
+                corrupt.append(ff)
+                continue
             if isinstance(out, BaseException):
                 if "Check that the years in baseline are in the dataset!" in str(out):
                     raise ValueError(
@@ -143,6 +153,7 @@ def annual_anomaly(self, baseline=None, metric="absolute", window=1, align="righ
                 raise out
             new_files.append(out[0])
             new_commands.append(out[1])
+        drop_corrupt(self, corrupt)
 
         pool.close()
         pool.join()
@@ -246,6 +257,7 @@ def monthly_anomaly(self, baseline=None):
 
     new_files = []
     new_commands = []
+    corrupt = []
 
     for ff in self:
         if len([yy for yy in baseline if yy not in nc_years(ff)]) > 0:
@@ -261,10 +273,13 @@ def monthly_anomaly(self, baseline=None):
         cdo_command = tidy_command(cdo_command)
 
         # run the command and save the temp file
-        target = run_cdo(cdo_command, target, precision=self._precision)
+        target = run_file(self, ff, cdo_command, target, corrupt)
+        if target is None:
+            continue
 
         new_files.append(target)
         new_commands.append(cdo_command)
+    drop_corrupt(self, corrupt)
 
     # update the history
     self.history += new_commands

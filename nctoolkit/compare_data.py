@@ -1,5 +1,5 @@
 from nctoolkit.temp_file import temp_file
-from nctoolkit.runthis import run_cdo
+from nctoolkit.runthis import run_cdo, run_file, drop_corrupt
 from nctoolkit.session import remove_safe
 from nctoolkit.cleanup import cleanup
 import nctoolkit.api as api
@@ -42,13 +42,17 @@ def ne(self, x):
     if os.path.exists(x_ff) is False:
         raise ValueError(f"{x_ff} does not exist!")
 
+    corrupt = []
     for ff in self:
         temp = temp_file(".nc")
 
         cdo_command = f"cdo -ne {ff} {x_ff} {temp}"
 
-        target = run_cdo(cdo_command, temp, precision=self._precision)
+        target = run_file(self, ff, cdo_command, temp, corrupt)
+        if target is None:
+            continue
         new_files.append(target)
+    drop_corrupt(self, corrupt)
 
     self.history.append(cdo_command)
     self._hold_history.append(cdo_command)
@@ -97,13 +101,17 @@ def ge(self, x):
     if os.path.exists(x_ff) is False:
         raise ValueError(f"{x_ff} does not exist!")
 
+    corrupt = []
     for ff in self:
         temp = temp_file(".nc")
 
         cdo_command = f"cdo -ge {ff} {x_ff} {temp}"
 
-        target = run_cdo(cdo_command, temp, precision=self._precision)
+        target = run_file(self, ff, cdo_command, temp, corrupt)
+        if target is None:
+            continue
         new_files.append(target)
+    drop_corrupt(self, corrupt)
 
     self.history.append(cdo_command)
     self._hold_history.append(cdo_command)
@@ -152,13 +160,17 @@ def le(self, x):
     if os.path.exists(x_ff) is False:
         raise ValueError(f"{x_ff} does not exist!")
 
+    corrupt = []
     for ff in self:
         temp = temp_file(".nc")
 
         cdo_command = f"cdo -le {ff} {x_ff} {temp}"
 
-        target = run_cdo(cdo_command, temp, precision=self._precision)
+        target = run_file(self, ff, cdo_command, temp, corrupt)
+        if target is None:
+            continue
         new_files.append(target)
+    drop_corrupt(self, corrupt)
 
     self.history.append(cdo_command)
     self._hold_history.append(cdo_command)
@@ -207,13 +219,17 @@ def lt(self, x):
     if os.path.exists(x_ff) is False:
         raise ValueError(f"{x_ff} does not exist!")
 
+    corrupt = []
     for ff in self:
         temp = temp_file(".nc")
 
         cdo_command = f"cdo -lt {ff} {x_ff} {temp}"
 
-        target = run_cdo(cdo_command, temp, precision=self._precision)
+        target = run_file(self, ff, cdo_command, temp, corrupt)
+        if target is None:
+            continue
         new_files.append(target)
+    drop_corrupt(self, corrupt)
 
     self.history.append(cdo_command)
     self._hold_history.append(cdo_command)
@@ -262,13 +278,17 @@ def gt(self, x):
     if os.path.exists(x_ff) is False:
         raise ValueError(f"{x_ff} does not exist!")
 
+    corrupt = []
     for ff in self:
         temp = temp_file(".nc")
 
         cdo_command = f"cdo -gt {ff} {x_ff} {temp}"
 
-        target = run_cdo(cdo_command, temp, precision=self._precision)
+        target = run_file(self, ff, cdo_command, temp, corrupt)
+        if target is None:
+            continue
         new_files.append(target)
+    drop_corrupt(self, corrupt)
 
     self.history.append(cdo_command)
     self._hold_history.append(cdo_command)
@@ -317,13 +337,17 @@ def eq(self, x):
     if os.path.exists(x_ff) is False:
         raise ValueError(f"{x_ff} does not exist!")
 
+    corrupt = []
     for ff in self:
         temp = temp_file(".nc")
 
         cdo_command = f"cdo -eq {ff} {x_ff} {temp}"
 
-        target = run_cdo(cdo_command, temp, precision=self._precision)
+        target = run_file(self, ff, cdo_command, temp, corrupt)
+        if target is None:
+            continue
         new_files.append(target)
+    drop_corrupt(self, corrupt)
 
     self.history.append(cdo_command)
     self._hold_history.append(cdo_command)

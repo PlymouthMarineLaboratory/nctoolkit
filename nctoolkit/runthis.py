@@ -20,7 +20,15 @@ from nctoolkit.session import (
 from nctoolkit.temp_file import temp_file
 
 from nctoolkit.show import nc_variables
-from nctoolkit.runners import run_cdo, tidy_command, run_nco
+from nctoolkit.runners import (
+    run_cdo,
+    tidy_command,
+    run_nco,
+    CorruptFileError,
+    unreadable,
+    hdf_message,
+    HDF_HOW,
+)
 
 
 def ignore_warning(x):
@@ -110,6 +118,90 @@ def file_size(file_path):
         return file_info.st_size
 
 
+class _RunAgain(Exception):
+    """
+    Raised in run_this once corrupt files are dropped from the dataset, to run the
+    command again (outside its try, so a failure then resets the dataset only once)
+    """
+
+
+# Corrupt files in multi-file datasets. A command that fails with an HDF error
+# (CorruptFileError) because a file of the dataset cannot be read does not stop the
+# processing: the file is dropped from the dataset, with a warning naming it.
+# Methods running a command on each file use run_file and then drop_corrupt;
+# methods running one command on every file use drop_unreadable.
+
+
+def is_corrupt_member(self, ff):
+    """
+    A command for the file ff of the dataset failed with an HDF error. Is ff a file
+    of a multi-file dataset that cannot be read, and so to be dropped? If not, the
+    error is to be raised: the dataset has only one file, or the error is not ff's
+    fault (e.g. it comes from another file used in the command)
+    """
+    return len(self) > 1 and unreadable(ff)
+
+
+def run_file(self, ff, command, target, corrupt, nco=False):
+    """
+    Run the CDO (or NCO, if nco) command for the file ff of the dataset, writing to
+    target. Returns the output file, or None if ff cannot be read, which is then
+    appended to corrupt (to be passed to drop_corrupt once all files have run)
+    """
+    try:
+        if nco:
+            return run_nco(command, target)
+        return run_cdo(command, target, precision=self._precision)
+    except CorruptFileError:
+        if not is_corrupt_member(self, ff):
+            raise
+        corrupt.append(ff)
+        return None
+
+
+def drop_corrupt(self, corrupt, tool="CDO"):
+    """
+    A command was run on each file of the dataset, and the files in corrupt could
+    not be read by tool (see HDF_HOW). Raise an error if that is every file.
+    Otherwise remove them from the dataset's starting files, so that reset does not
+    bring them back, and warn which files they were. The caller sets the dataset's
+    files to the outputs for the others.
+    """
+    if len(corrupt) == 0:
+        return None
+    n_before = len(self)
+    if len(corrupt) == n_before:
+        raise CorruptFileError(
+            f"{hdf_message(tool)}. Every file in the dataset appears to be corrupt: "
+            f"{', '.join(corrupt)}"
+        )
+    self._start = [x for x in self._start if x not in corrupt]
+    warnings.warn(
+        f"The following files appear to be corrupt (HDF error {HDF_HOW[tool]}) and "
+        f"were removed from the dataset: {', '.join(corrupt)}. "
+        f"{n_before - len(corrupt)} of {n_before} files remain. Check files using "
+        "the is_corrupt method."
+    )
+
+
+def drop_unreadable(self, tool="CDO"):
+    """
+    A command reading every file of the dataset failed with an HDF error. Find the
+    files that cannot be read and drop them from the dataset (see drop_corrupt), so
+    that the command can be run again on the others. Returns False, and changes
+    nothing, if none can be dropped: the error is then to be raised.
+    """
+    if len(self) < 2:
+        return False
+    files = list(self.current)
+    bad = [ff for ff in files if unreadable(ff)]
+    if len(bad) == 0:
+        return False
+    drop_corrupt(self, bad, tool)
+    self.current = [ff for ff in files if ff not in bad]
+    return True
+
+
 # pool = mp.get_context('fork').Pool(1)
 
 
@@ -120,6 +212,9 @@ def run_this(os_command, self, output="one", out_file=None, suppress=False):
         raise ValueError("Failure do to empty dataset!")
 
     self._ncommands += 1
+
+    # the command as given, to run it again if corrupt files are dropped
+    orig_command = os_command
 
     cores = session_info["cores"]
     pool = None
@@ -160,7 +255,12 @@ def run_this(os_command, self, output="one", out_file=None, suppress=False):
                 else:
                     target_list = []
 
+                # files CDO could not read (HDF error), and the command for each file
+                corrupt = []
+                commands = dict()
+
                 progress_bar = False
+                pbar = None
 
                 if self._thredds is False:
                     if self.size["Number of files in ensemble"] >= 12:
@@ -252,6 +352,7 @@ def run_this(os_command, self, output="one", out_file=None, suppress=False):
                     #    if len(self) == 1:
                     #        ff_command = ff_command.replace("cdo ", f"cdo -P {session_info['cores']} ")
                     new_history.append(ff_command)
+                    commands[ff] = ff_command
 
                     #warnings.simplefilter("ignore")
 
@@ -266,14 +367,25 @@ def run_this(os_command, self, output="one", out_file=None, suppress=False):
 
                         results[ff] = temp
                     else:
-                        target = run_cdo(
-                            ff_command, target, out_file, precision=self._precision
-                        )
-                        target_list.append(target)
+                        try:
+                            target = run_cdo(
+                                ff_command, target, out_file, precision=self._precision
+                            )
+                            target_list.append(target)
+                        except CorruptFileError:
+                            # drop the file only if it is the file that cannot be
+                            # read, not e.g. another dataset used in the command
+                            if not is_corrupt_member(self, ff):
+                                raise
+                            corrupt.append(ff)
+                            new_history.remove(ff_command)
                         if progress_bar:
                            if not suppress:
                                pbar.update(1)
-                    
+
+                # finish the progress bar, so that warnings come after it
+                if pbar is not None:
+                    pbar.close()
 
                 if cores > 1:
                     #with patch('sys.warnoptions', []):
@@ -288,14 +400,24 @@ def run_this(os_command, self, output="one", out_file=None, suppress=False):
                     if not suppress:
                         pbar = tqdm(total=len(file_list), position=0, leave=True)
                     for k, v in results.items():
-                        target_list.append(v.get())
+                        try:
+                            target_list.append(v.get())
+                        except CorruptFileError:
+                            if not is_corrupt_member(self, k):
+                                raise
+                            corrupt.append(k)
+                            new_history.remove(commands[k])
                         if progress_bar:
                             if not suppress:
                                 pbar.update(1)
+                    if pbar is not None:
+                        pbar.close()
                     pool.close()
                     pool.join()
                     pool = None
                     replay_warnings()
+
+                drop_corrupt(self, corrupt)
 
                 self.history = copy.deepcopy(new_history)
                 self.current = copy.deepcopy(target_list)
@@ -384,48 +506,57 @@ def run_this(os_command, self, output="one", out_file=None, suppress=False):
                     "  ", " "
                 )
 
-                if "mergetime" in os_command:
-                    try:
-                        target = run_cdo(
-                            os_command, target, out_file, precision=self._precision
-                        )
-                    except:
-                        var_list = []
-                        var_com = []
-
-                        for ff in self:
-                            var_list += nc_variables(ff)
-                            var_com.append(nc_variables(ff))
-                        new_list = []
-
-                        for var in set(var_list):
-                            if len(var_com) == len([x for x in var_com if var in x]):
-                                new_list.append(var)
-                        if True:
-                            f_list = ",".join(new_list)
-                            os_command = os_command.replace(
-                                "-mergetime ", f'-mergetime -apply,"-selname,{f_list}" '
-                            )
-
-                            removed = ",".join(
-                                [x for x in set(var_list) if x not in new_list]
-                            )
-                            if len([x for x in set(var_list) if x not in new_list]) > 0:
-                                warnings.warn(
-                                    f"The following variables are not in all files, so were ignored when merging: {removed}"
-                                )
-                            
+                try:
+                    if "mergetime" in os_command:
+                        try:
                             target = run_cdo(
                                 os_command, target, out_file, precision=self._precision
                             )
-                else:
-                    if session_info["cores"] > 1: 
-                        if len(self) == 1:
-                           os_command = os_command.replace("cdo ", f"cdo -P {session_info['cores']} ")
+                        except CorruptFileError:
+                            raise
+                        except:
+                            var_list = []
+                            var_com = []
 
-                    target = run_cdo(
-                        os_command, target, out_file, precision=self._precision
-                    )
+                            for ff in self:
+                                var_list += nc_variables(ff)
+                                var_com.append(nc_variables(ff))
+                            new_list = []
+
+                            for var in set(var_list):
+                                if len(var_com) == len([x for x in var_com if var in x]):
+                                    new_list.append(var)
+                            if True:
+                                f_list = ",".join(new_list)
+                                os_command = os_command.replace(
+                                    "-mergetime ", f'-mergetime -apply,"-selname,{f_list}" '
+                                )
+
+                                removed = ",".join(
+                                    [x for x in set(var_list) if x not in new_list]
+                                )
+                                if len([x for x in set(var_list) if x not in new_list]) > 0:
+                                    warnings.warn(
+                                        f"The following variables are not in all files, so were ignored when merging: {removed}"
+                                    )
+                            
+                                target = run_cdo(
+                                    os_command, target, out_file, precision=self._precision
+                                )
+                    else:
+                        if session_info["cores"] > 1:
+                            if len(self) == 1:
+                               os_command = os_command.replace("cdo ", f"cdo -P {session_info['cores']} ")
+
+                        target = run_cdo(
+                            os_command, target, out_file, precision=self._precision
+                        )
+                except CorruptFileError:
+                    # one command reads every file, so drop the files that cannot be
+                    # read and run the command again on the rest
+                    if not drop_unreadable(self):
+                        raise
+                    raise _RunAgain()
                 replay_warnings()
 
                 remove_safe(target)
@@ -445,6 +576,11 @@ def run_this(os_command, self, output="one", out_file=None, suppress=False):
                 self._n_commands = 0
 
                 self._format = None
+    except _RunAgain:
+        self._ncommands -= 1
+        return run_this(
+            orig_command, self, output=output, out_file=out_file, suppress=suppress
+        )
     except Exception as e:
         if pool is not None:
             pool.terminate()
