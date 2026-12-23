@@ -162,6 +162,7 @@ def ensemble_median(self):
     The ensemble median is calculated for each time steps; for example, if the ensemble is made up of
     monthly files the median for each month will be calculated.
     This operates on a grid cell by grid cell basis.
+    If there is an even number of values, the median is the mean of the middle two.
 
     Examples
     -------------
@@ -177,7 +178,7 @@ def ensemble_median(self):
         warnings.warn(message="There is only one file in the dataset, so ensemble median cannot be calculated.")
         return None
 
-    cdo_command = "--sortname -enspctl,50"
+    cdo_command = "--sortname -ensmedian"
 
     self.cdo_command(cdo_command, ensemble=True)
 

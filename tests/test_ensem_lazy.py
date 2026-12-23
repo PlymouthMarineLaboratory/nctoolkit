@@ -2,6 +2,7 @@ import nctoolkit as nc
 import subprocess
 
 nc.options(lazy=True)
+import numpy as np
 import pandas as pd
 import xarray as xr
 import os, pytest
@@ -186,15 +187,15 @@ class TestEnsemble:
 
         data = nc.open_data(nc.create_ensemble("data/ensemble"), checks=   False)
         data.ensemble_median()
-        data.spatial_mean()
-        x = data.to_dataframe().sst.values[0].astype("float")
+        x = data.to_xarray().sst.values
 
-        data = nc.open_data(nc.create_ensemble("data/ensemble"), checks=   False)
-        data.ensemble_percentile(50)
-        data.spatial_mean()
-        y = data.to_dataframe().sst.values[0].astype("float")
+        values = []
+        for ff in nc.create_ensemble("data/ensemble"):
+            with xr.open_dataset(ff) as d:
+                values.append(d.sst.values)
+        y = np.ma.median(np.ma.masked_invalid(values), axis=0).filled(np.nan)
 
-        assert x == y
+        assert np.allclose(x, y, atol=1e-4, equal_nan=True)
 
         data = nc.open_data("data/sst.mon.mean.nc")
         data.ensemble_median()
