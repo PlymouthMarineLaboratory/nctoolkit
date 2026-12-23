@@ -1,8 +1,8 @@
 import pandas as pd
-import subprocess
 import warnings
 
 from nctoolkit.grids import same_grid
+from nctoolkit.metadata import cdo_metadata
 from nctoolkit.session import session_info
 from nctoolkit.show import nc_variables, nc_times
 from nctoolkit.api import open_data
@@ -166,12 +166,7 @@ def merge(self, join="variables", match=["year", "month", "day"], check=True):
 
     all_times = []
     for ff in self:
-        cdo_result = subprocess.run(
-            f"cdo ntime {ff}",
-            shell=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+        cdo_result = cdo_metadata("ntime", ff)
         cdo_result = cdo_result.stdout.decode("utf-8")
         cdo_result = str(cdo_result)
         ntime = int(cdo_result.split("\n")[0])

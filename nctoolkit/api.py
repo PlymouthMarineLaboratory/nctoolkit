@@ -14,6 +14,7 @@ import urllib.request
 from netCDF4 import Dataset
 
 from nctoolkit.cleanup import cleanup, temp_check
+from nctoolkit.metadata import cdo_metadata
 from nctoolkit.runthis import run_cdo
 from nctoolkit.session import weights_files
 from nctoolkit.session import (
@@ -652,16 +653,12 @@ def open_data(x=[], checks=True, **kwargs):
                 raise FileNotFoundError("Data set " + x + " does not exist!")
 
         if checks:
-            out = subprocess.run(
-                "cdo sinfo " + x,
-                shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
+            # sinfon, not sinfo, as contents needs the same output below
+            out = cdo_metadata("sinfon", x)
             if "Open failed" in out.stderr.decode("utf-8"):
                 mes = (
                     out.stderr.decode("utf-8")
-                    .replace("cdo    sinfo: ", "")
+                    .replace("cdo    sinfon: ", "")
                     .replace("<\n", "")
                     .replace("\n", "")
                 )
@@ -1479,12 +1476,7 @@ class DataSet(object):
 
             for ff in self[0:n]:
                 with Dataset(ff) as dataset:
-                    out = subprocess.run(
-                        "cdo sinfon " + ff,
-                        shell=True,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                    )
+                    out = cdo_metadata("sinfon", ff)
                     if "Unsupported file structure" in str(out.stderr):
                         for ff in self:
                             remove_safe(ff)

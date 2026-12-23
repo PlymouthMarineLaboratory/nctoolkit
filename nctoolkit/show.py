@@ -1,7 +1,8 @@
 import re
-import subprocess
 from dateutil.parser import parse
 import xarray as xr
+
+from nctoolkit.metadata import cdo_metadata
 
 
 def nc_times(ff):
@@ -9,12 +10,7 @@ def nc_times(ff):
     Function to return times available in a netCDF file
     """
 
-    cdo_result = subprocess.run(
-        f"cdo showtimestamp {ff}",
-        shell=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    cdo_result = cdo_metadata("showtimestamp", ff)
     cdo_result = [
         x
         for x in " ".join(
@@ -46,12 +42,7 @@ def nc_format(ff):
     Function to return the format of a netCDF file
     """
 
-    cdo_result = subprocess.run(
-        f"cdo showformat {ff}",
-        shell=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    cdo_result = cdo_metadata("showformat", ff)
     return [
         x
         for x in cdo_result.stdout.decode("utf-8").split("\n")
@@ -64,12 +55,7 @@ def nc_levels(ff):
     Function to get the depths available in a netCDF file
     """
 
-    cdo_result = subprocess.run(
-        f"cdo showlevel {ff}",
-        shell=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    cdo_result = cdo_metadata("showlevel", ff)
     return list(
         set(
             [
@@ -92,9 +78,7 @@ def nc_years(ff):
     Function to get the years available in a netCDF file
     """
 
-    cdo_result = subprocess.run(
-        f"cdo showyear {ff}", shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
+    cdo_result = cdo_metadata("showyear", ff)
     return list(
         set(
             [
@@ -117,12 +101,7 @@ def nc_dtypes(ff):
     Function to get the CDO data types, e.g. F32 or I16, of the variables in a netCDF file
     """
 
-    cdo_result = subprocess.run(
-        f"cdo -s sinfon {ff}",
-        shell=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    cdo_result = cdo_metadata("sinfon", ff)
 
     # variable lines look like: "     1 : unknown  unknown  v instant  4  1  30  1  F32  : t"
     return [
@@ -140,9 +119,7 @@ def nc_variables(ff):
     Function to get the variables available in a netCDF file
     """
 
-    cdo_result = subprocess.run(
-        f"cdo showname {ff}", shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
+    cdo_result = cdo_metadata("showname", ff)
 
     new = " ".join(
         [
@@ -172,12 +149,7 @@ def nc_months(ff):
     Function to get the months available in a netCDF file
     """
 
-    cdo_result = subprocess.run(
-        f"cdo showmon {ff}",
-        shell=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    cdo_result = cdo_metadata("showmon", ff)
 
     return list(
         set(

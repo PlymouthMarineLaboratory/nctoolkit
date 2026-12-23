@@ -5,6 +5,7 @@ import copy
 from nctoolkit.cleanup import cleanup
 from nctoolkit.api import open_data
 from nctoolkit.flatten import str_flatten
+from nctoolkit.metadata import cdo_metadata
 from nctoolkit.show import nc_dtypes
 import nctoolkit.api as api
 from nctoolkit.fvcom import is_fvcom, thickness_of, refuse, check_levels, interp_file
@@ -190,9 +191,7 @@ def bottom(self, choice = "level"):
     else:
         ff = self.current[0]
 
-    cdo_result = subprocess.run(
-        "cdo nlevel " + ff, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    ).stdout
+    cdo_result = cdo_metadata("nlevel", ff).stdout
     n_levels = int(
         str(cdo_result).replace("b'", "").strip().replace("'", "").split("\\n")[0]
     )

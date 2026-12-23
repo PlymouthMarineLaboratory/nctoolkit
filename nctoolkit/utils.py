@@ -1,6 +1,7 @@
 import re
 import subprocess
 
+from nctoolkit.metadata import cdo_metadata
 from nctoolkit.session import session_info
 
 
@@ -37,9 +38,7 @@ def is_curvilinear(ff):
     """
     Function to work out if a file contains a curvilinear grid
     """
-    cdo_result = subprocess.run(
-        f"cdo sinfo {ff}", shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
+    cdo_result = cdo_metadata("sinfon", ff)
 
     return (
         len(
