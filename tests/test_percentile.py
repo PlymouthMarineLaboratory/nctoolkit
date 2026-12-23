@@ -29,7 +29,8 @@ class TestPercentile:
 
             data.tpercentile(p = 50, over = by)
             print(data.history)
-            commands = data.history[0].split(" ")
+            # CDO before 2.5.0 is also given -L
+            commands = data.history[0].replace("-L ", "").split(" ")
 
             data = nc.open_data(ff, checks = False)
             data.tmin(over = by)
@@ -39,9 +40,9 @@ class TestPercentile:
             data.tmax(over = by)
             part2 = data.history[0].split(" ")[-1]
 
-            assert commands[4] == part1
+            assert commands[3] == part1
 
-            assert commands[6] == part2
+            assert commands[5] == part2
             part0 = part1.replace("min","pctl")
             pct_c = [x for x in commands if "pct" in x][0].split(",")[0]
             assert pct_c == part0

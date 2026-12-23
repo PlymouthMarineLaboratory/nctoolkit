@@ -64,6 +64,16 @@ def cdo_version_blocked(method, bad_version, good_version="2.4.1"):
         )
 
 
+def cdo_at_least(version):
+    """
+    Is the CDO in use this version or later? False if the version is unknown
+    """
+    found = re.findall(r"\d+", str(session_info.get("cdo")))[:3]
+    if not found:
+        return False
+    return [int(x) for x in found] >= [int(x) for x in version.split(".")]
+
+
 def version_below(x, y):
     x = x.split(".")
     x = int(x[0]) * 1000 + int(x[1]) * 100 + int(x[2])

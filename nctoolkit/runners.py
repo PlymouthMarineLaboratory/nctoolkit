@@ -1,5 +1,6 @@
 
 import copy
+import multiprocessing
 import os
 import re
 import shlex
@@ -13,6 +14,7 @@ import numpy as np
 from nctoolkit.cleanup import cleanup
 from nctoolkit.flatten import str_flatten
 
+from nctoolkit.utils import cdo_at_least
 from nctoolkit.session import (
     session_info,
     append_safe,
@@ -131,7 +133,8 @@ def tidy_command(command):
 
     command = command.strip()
 
-    if session_info["thread_safe"] is False:
+    # CDO 2.5.0 and later does not need -L
+    if session_info["thread_safe"] is False and not cdo_at_least("2.5.0"):
         command = command.replace("-L ", " ").replace("cdo ", "cdo -L ")
     else:
         command = command.replace("-L ", " ")
@@ -362,7 +365,30 @@ def cdo_environment(command, outputs=1):
         return None
 
 
-def run_shell(command):
+# operators that are noticeably faster with several OpenMP threads
+THREADED = re.compile(
+    r"(?<=\s)-?(?:(?:gen|remap)(?:con|con2|laf|nn)|setmisstodis|gridboxmean|runmean|enspctl),"
+)
+
+
+def add_threads(command):
+    """
+    The command with -P added, if the user has set several cores and the command
+    can use them. Not in a worker process, as those already share the cores
+    """
+    cores = session_info["cores"]
+    if (
+        cores > 1
+        and command.startswith("cdo ")
+        and " -P " not in command
+        and multiprocessing.current_process().name == "MainProcess"
+        and THREADED.search(command)
+    ):
+        return command.replace("cdo ", f"cdo -P {cores} ", 1)
+    return command
+
+
+def run_shell(command, extra_env=None):
     """
     Run a cdo command in its own process group and return (process, output)
 
@@ -371,14 +397,17 @@ def run_shell(command):
     SIGTERM handler via clean_all) the whole group is killed, so cdo can't
     keep running - and keep writing a temp file - after nctoolkit has stopped.
     """
+    env = cdo_environment(command)
+    if extra_env is not None:
+        env = dict(os.environ if env is None else env, **extra_env)
     out = subprocess.Popen(
-        command,
+        add_threads(command),
         shell=True,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
-        env=cdo_environment(command),
+        env=env,
     )
     active_cdo.add(out)
     try:
@@ -455,6 +484,16 @@ def run_cdo(command=None, target=None, out_file=None, overwrite=False, precision
             command = fused
     else:
         out, result = run_shell(command)
+
+    # without the zstd filter CDO only logs an error, and writes uncompressed data
+    if b"cdf_def_var_filter" in result:
+        remove_safe(target)
+        if os.path.exists(target):
+            os.remove(target)
+        raise ValueError(
+            "CDO could not compress the file. Is its zstd filter installed? "
+            "Set HDF5_PLUGIN_PATH, or use zip compression instead."
+        )
 
     # CDO 2.6.5 cannot write a history attribute that is too long (roughly over
     # 32 KB, e.g. when merging hundreds of files). It fails with a nonsensical

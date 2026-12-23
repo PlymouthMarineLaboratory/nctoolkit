@@ -75,6 +75,15 @@ nc_protected_par = Manager().list()
 nc_safe = list()
 
 
+def weights_files(weights):
+    """
+    The files of a set of weights, which has one file per level if it is a pattern
+    """
+    if "?" in weights:
+        return glob.glob(weights)
+    return [weights]
+
+
 def append_safe(ff):
     """
     Function to add a file to the safe list

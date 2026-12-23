@@ -2,6 +2,7 @@ import pandas as pd
 import subprocess
 import warnings
 
+from nctoolkit.grids import same_grid
 from nctoolkit.session import session_info
 from nctoolkit.show import nc_variables, nc_times
 from nctoolkit.api import open_data
@@ -181,17 +182,7 @@ def merge(self, join="variables", match=["year", "month", "day"], check=True):
         )
 
     # we need to check the grids are the same
-    all_grids = []
-    for ff in self:
-        cdo_result = subprocess.run(
-            f"cdo griddes {ff}",
-            shell=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        ).stdout
-        all_grids.append(cdo_result)
-
-    if len(set(all_grids)) > 1:
+    if not same_grid(self.current):
         raise ValueError(
             "The files in the dataset do not have the same grid. "
             "Consider using regrid!"

@@ -1,9 +1,29 @@
 import os
 import copy
+import re
 
 from nctoolkit.cleanup import cleanup
 from nctoolkit.runthis import run_this, run_cdo
 from nctoolkit.session import remove_safe
+
+
+def _compression(zip):
+    """
+    The CDO options for the compression asked for in to_nc
+    """
+    if zip is True:
+        return "-z zip_1"
+    if not zip:
+        return ""
+    if isinstance(zip, int) and 1 <= zip <= 9:
+        return f"-z zip_{zip}"
+    if isinstance(zip, str):
+        if re.fullmatch("zip_[1-9]", zip):
+            return f"-z {zip}"
+        if re.fullmatch("zstd(_([1-9]|1[0-9]))?", zip):
+            level = zip if "_" in zip else "zstd_3"
+            return f"-z {level} --shuffle"
+    raise ValueError(f"zip={zip!r} is not valid")
 
 
 def to_nc(self, out, zip=True, overwrite=False, **kwargs):
@@ -16,8 +36,12 @@ def to_nc(self, out, zip=True, overwrite=False, **kwargs):
     -------------
     out : str
         Output file name.
-    zip : boolean
-        True/False depending on whether you want to zip the file. Default is True.
+    zip : boolean, int or str
+        True (the default) compresses the file with zip level 1, which is much faster
+        than higher levels and gives files only a little bigger. False does not
+        compress. An integer from 1 to 9 sets the zip level. "zstd" (or "zstd_1" to
+        "zstd_19") uses Zstandard compression, which is faster again, but the file can
+        only be read where the zstd HDF5 filter is installed.
     overwrite : boolean
         If out file exists, do you want to overwrite it? Default is False.
     **kwargs : kwargs
@@ -48,6 +72,8 @@ def to_nc(self, out, zip=True, overwrite=False, **kwargs):
     # out may have ~ in it, which may need fixing
 
     out = os.path.expanduser(out)
+
+    compression = _compression(zip)
 
     if len(self) == 0:
         raise ValueError("You cannot save an empty dataset!")
@@ -89,7 +115,7 @@ def to_nc(self, out, zip=True, overwrite=False, **kwargs):
         ff = copy.deepcopy(self1.current)
 
         if zip:
-            cdo_command = f"cdo -z zip_9 copy {ff[0]} {out}"
+            cdo_command = f"cdo {compression} copy {ff[0]} {out}"
             run_cdo(
                 cdo_command,
                 target=out,
@@ -123,7 +149,7 @@ def to_nc(self, out, zip=True, overwrite=False, **kwargs):
 
         if len(self.history) == len(self._hold_history):
             if zip:
-                cdo_command = f"cdo -z zip_9 copy {ff[0]} {out}"
+                cdo_command = f"cdo {compression} copy {ff[0]} {out}"
                 run_cdo(
                     cdo_command,
                     target=out,
@@ -151,7 +177,7 @@ def to_nc(self, out, zip=True, overwrite=False, **kwargs):
 
         else:
             if zip:
-                cdo_command = "cdo -z zip_9 "
+                cdo_command = f"cdo {compression} "
             else:
                 cdo_command = "cdo "
 

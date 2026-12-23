@@ -131,7 +131,7 @@ class TestCalls:
         data = nc.open_data(ff, checks = False)
         data.cell_area(join=False)
 
-        assert data.history[0] == 'cdo -setattribute,cell_area@units="m^2" -gridarea'
+        assert data.history[0].replace("-L ", "") == 'cdo -setattribute,cell_area@units="m^2" -gridarea'
 
         data = nc.open_data(ff, checks = False)
         data.cell_area(join=True)
@@ -139,14 +139,14 @@ class TestCalls:
         if cdo_version() in ["1.9.2", "1.9.3", "1.9.4", "1.9.5", "1.9.6"]:
             print(data.history)
             assert len(data.history) == 3
-            assert "cdo -L -merge data/sst.mon.mean.nc" in data.history[1]
-            assert "cdo -L -gridarea data/sst.mon.mean.nc" in data.history[0]
-            assert 'cdo -L -setattribute,cell_area@units="m^2' in data.history[2]
+            assert "cdo -merge data/sst.mon.mean.nc" in data.history[1].replace("-L ", "")
+            assert "cdo -gridarea data/sst.mon.mean.nc" in data.history[0].replace("-L ", "")
+            assert 'cdo -setattribute,cell_area@units="m^2' in data.history[2].replace("-L ", "")
         else:
             assert len(data.history) == 2
-            assert "cdo -L -merge data/sst.mon.mean.nc" in data.history[0]
-            assert "-gridarea data/sst.mon.mean.nc" in data.history[0]
-            assert 'cdo -L -setattribute,cell_area@units="m^2' in data.history[1]
+            assert "cdo -merge data/sst.mon.mean.nc" in data.history[0].replace("-L ", "")
+            assert "-gridarea data/sst.mon.mean.nc" in data.history[0].replace("-L ", "")
+            assert 'cdo -setattribute,cell_area@units="m^2' in data.history[1].replace("-L ", "")
 
     def test_cropcall(self):
         nc.options(lazy=True)
@@ -422,8 +422,8 @@ class TestCalls:
         data = nc.open_data(ff, checks = False)
         data.tpercentile(p=1)
         assert (
-            "cdo -L -timpctl,1 data/sst.mon.mean.nc -timmin data/sst.mon.mean.nc -timmax data/sst.mon.mean.nc"
-            in data.history[0]
+            "cdo -timpctl,1 data/sst.mon.mean.nc -timmin data/sst.mon.mean.nc -timmax data/sst.mon.mean.nc"
+            in data.history[0].replace("-L ", "")
         )
 
         data = nc.open_data(ff, checks = False)
@@ -501,10 +501,10 @@ class TestCalls:
         data.cor_time("sst", "sst")
         assert len(data.history) == 3
         assert (
-            "cdo -L -timcor -selname,sst data/sst.mon.mean.nc -selname,sst data/sst.mon.mean.nc"
-            in data.history[0]
+            "cdo -timcor -selname,sst data/sst.mon.mean.nc -selname,sst data/sst.mon.mean.nc"
+            in data.history[0].replace("-L ", "")
         )
-        assert 'cdo -L -setattribute,cor@units="-" -chname,sst,cor' in data.history[1]
+        assert 'cdo -setattribute,cor@units="-" -chname,sst,cor' in data.history[1].replace("-L ", "")
         assert (
             'ncatted -a long_name,cor,o,c,"Correlation between sst & sst"'
             in data.history[2]
@@ -514,10 +514,10 @@ class TestCalls:
         data.cor_space("sst", "sst")
         assert len(data.history) == 3
         assert (
-            "cdo -L -fldcor -selname,sst data/sst.mon.mean.nc -selname,sst data/sst.mon.mean.nc"
-            in data.history[0]
+            "cdo -fldcor -selname,sst data/sst.mon.mean.nc -selname,sst data/sst.mon.mean.nc"
+            in data.history[0].replace("-L ", "")
         )
-        assert 'cdo -L -setattribute,cor@units="-" -chname,sst,cor' in data.history[1]
+        assert 'cdo -setattribute,cor@units="-" -chname,sst,cor' in data.history[1].replace("-L ", "")
         assert (
             'ncatted -a long_name,cor,o,c,"Correlation between sst & sst"'
             in data.history[2]
@@ -537,8 +537,8 @@ class TestCalls:
         data = nc.open_data(ff, checks = False)
         data.monthly_anomaly(baseline=[1970, 1979])
         assert (
-            "cdo -L -ymonsub -monmean data/sst.mon.mean.nc -ymonmean -selyear,1970/1979 data/sst.mon.mean.nc"
-            in data.history[0]
+            "cdo -ymonsub -monmean data/sst.mon.mean.nc -ymonmean -selyear,1970/1979 data/sst.mon.mean.nc"
+            in data.history[0].replace("-L ", "")
         )
 
         data = nc.open_data(ff, checks = False)

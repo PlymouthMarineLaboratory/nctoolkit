@@ -4,6 +4,7 @@ from nctoolkit.cleanup import cleanup
 from nctoolkit.runthis import run_cdo, tidy_command, run_file, drop_corrupt
 from nctoolkit.temp_file import temp_file
 from nctoolkit.session import remove_safe
+from nctoolkit.session import session_info
 from nctoolkit.utils import cdo_version_blocked
 from nctoolkit.fvcom import not_for_fvcom
 
@@ -308,7 +309,9 @@ def spatial_sum(self, by_area=False):
         raise TypeError("by_area is not boolean")
 
     if len(self) == 1 or (by_area is False):
-        if by_area:
+        if by_area and "fldint" in session_info["cdo_methods"]:
+            cdo_command = "-fldint"
+        elif by_area:
             self.run()
 
             cdo_command = f"-fldsum -mul {self.current[0]} -gridarea "
@@ -329,7 +332,10 @@ def spatial_sum(self, by_area=False):
     for ff in self:
         target = temp_file("nc")
 
-        cdo_command = f"cdo -fldsum -mul {ff} -gridarea {ff} {target}"
+        if "fldint" in session_info["cdo_methods"]:
+            cdo_command = f"cdo -fldint {ff} {target}"
+        else:
+            cdo_command = f"cdo -fldsum -mul {ff} -gridarea {ff} {target}"
         cdo_command = tidy_command(cdo_command)
         target = run_file(self, ff, cdo_command, target, corrupt)
         if target is None:

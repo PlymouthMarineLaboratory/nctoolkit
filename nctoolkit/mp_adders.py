@@ -132,6 +132,7 @@ def clone(ds, files=None):
     commands are held until run() is called, whatever the session's setting.
     """
     import copy
+    from nctoolkit.session import weights_files
     from nctoolkit.session import append_safe
 
     new = copy.deepcopy(ds)
@@ -143,7 +144,8 @@ def clone(ds, files=None):
     if getattr(new, "_mesh_file", None) is not None:
         append_safe(new._mesh_file)
     if new._weights is not None:
-        append_safe(new._weights)
+        for ff in weights_files(new._weights):
+            append_safe(ff)
         append_safe(new._grid)
     for key in list(new._atts):
         new._atts[key] = [None, -1]

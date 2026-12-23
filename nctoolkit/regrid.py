@@ -1,17 +1,44 @@
 import copy
 import os
 import pandas as pd
-import subprocess
 import warnings
 
 from nctoolkit.api import open_data
 from nctoolkit.cleanup import cleanup
 from nctoolkit.fvcom import is_fvcom, fvcom_weights, FVCOM_REMAP
 from nctoolkit.generate_grid import generate_grid
+from nctoolkit.grids import grid_key, mask_changes_with_level
+from nctoolkit.runners import run_shell, tidy_command
 from nctoolkit.runthis import run_cdo, run_this
-from nctoolkit.session import append_safe, remove_safe, get_safe
+from nctoolkit.utils import cdo_at_least
+from nctoolkit.session import append_safe, remove_safe, get_safe, weights_files
 from nctoolkit.temp_file import temp_file
 import nctoolkit.api as api
+
+
+def level_weights(method, target_grid, source, precision):
+    """
+    Generate a weights file for every level, for data with a land mask that changes
+    with depth. Returns a pattern matching the files, or None if that failed
+    """
+    prefix = temp_file("nc")[: -len(".nc")]
+    command = f"cdo -gen{method},{target_grid} {source} {prefix}"
+    if precision != "default":
+        command = command.replace("cdo ", f"cdo -b {precision} ")
+
+    pattern = f"{prefix}?????.nc"
+    try:
+        out, result = run_shell(tidy_command(command), extra_env={"REMAP_MAP3D": "1"})
+    finally:
+        files = weights_files(pattern)
+        for ff in files:
+            append_safe(ff)
+
+    if out.returncode != 0 or not files:
+        for ff in files:
+            remove_safe(ff)
+        return None
+    return pattern
 
 
 def is_iterable(x):
@@ -114,6 +141,8 @@ def regrid(self, grid=None, method="bil", recycle=False, one_grid=False, **kwarg
             cdo_command = f"-remap,{target_grid},{weights_nc}"
             if fvcom:
                 cdo_command = FVCOM_REMAP.format(grid=target_grid, weights=weights_nc)
+            elif "?" in weights_nc:
+                cdo_command = f"'{cdo_command}'"
             self.cdo_command(cdo_command, ensemble=False)
             # run_this(cdo_command, self, output="ensemble")
             if fvcom:
@@ -164,24 +193,12 @@ def regrid(self, grid=None, method="bil", recycle=False, one_grid=False, **kwarg
     if len(self) > 1 and recycle:
         raise ValueError("You cannot recycle multi-file datasets")
 
-    i = 0
-    for ff in self:
-        if i == 0:
-            cdo_result = subprocess.run(
-                f"cdo griddes {ff}",
-                shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            ).stdout
-            cdo_result = str(cdo_result)
-            if cdo_result in grid_split:
-                grid_split[cdo_result].append(ff)
-            else:
-                grid_split[cdo_result] = [ff]
-        else:
-            grid_split[cdo_result].append(ff)
-        if one_grid:
-            i += 1
+    # group the files by grid. There is nothing to compare if there is only one file
+    if one_grid or len(self) == 1:
+        grid_split[None] = [ff for ff in self]
+    else:
+        for ff in self:
+            grid_split.setdefault(grid_key(ff), []).append(ff)
 
     if grid is not None:
         # first generate the grid
@@ -202,6 +219,7 @@ def regrid(self, grid=None, method="bil", recycle=False, one_grid=False, **kwarg
         suppress = False
 
     for key in grid_split:
+        weights_nc = None
         # first we need to generate the weights for remapping
         # and add this to the files created list and self.weights
         tracker = open_data(
@@ -220,6 +238,19 @@ def regrid(self, grid=None, method="bil", recycle=False, one_grid=False, **kwarg
                 raise ValueError(e)
             append_safe(weights_nc)
         else:
+            weights_nc = None
+            # CDO 2.4.0 and later can save weights for every level
+            if (
+                method in ["con", "laf"]
+                and (recycle or len(grid_split[key]) > 1)
+                and cdo_at_least("2.4.0")
+                and mask_changes_with_level(tracker.current[0])
+            ):
+                weights_nc = level_weights(
+                    method, target_grid, tracker.current[0], self._precision
+                )
+
+        if weights_nc is None:
             weights_nc = temp_file("nc")
 
             cdo_command = (
@@ -240,6 +271,9 @@ def regrid(self, grid=None, method="bil", recycle=False, one_grid=False, **kwarg
             self._grid = target_grid
 
         cdo_command = f"cdo -remap,{target_grid},{weights_nc}"
+        if "?" in weights_nc:
+            # CDO expands the pattern, not the shell
+            cdo_command = f"cdo '-remap,{target_grid},{weights_nc}'"
         if fvcom and method in ["bil", "nn"]:
             cdo_command = "cdo " + FVCOM_REMAP.format(grid=target_grid, weights=weights_nc)
 
@@ -248,7 +282,8 @@ def regrid(self, grid=None, method="bil", recycle=False, one_grid=False, **kwarg
         run_this(cdo_command, tracker, output="ensemble", suppress=suppress)
 
         if recycle is False:
-            remove_safe(weights_nc)
+            for ff in weights_files(weights_nc):
+                remove_safe(ff)
 
         for ff in tracker:
             append_safe(ff)

@@ -15,6 +15,7 @@ from netCDF4 import Dataset
 
 from nctoolkit.cleanup import cleanup, temp_check
 from nctoolkit.runthis import run_cdo
+from nctoolkit.session import weights_files
 from nctoolkit.session import (
     nc_protected,
     nc_protected_par,
@@ -303,7 +304,8 @@ def options(**kwargs):
         Set thread_safe = True if hdf5 was built to be thread safe.
         Set lazy = False if you want methods to evaluate non-lazily
         Set cores = n, if you want nctoolkit to process the individual files in multi-file datasets in parallel. Note this
-        only applies to multi-file datasets and will not improve performance with single files.
+        applies to multi-file datasets. With a single file, CDO is instead given n threads for the operators that are
+        faster with them, such as nearest neighbour and conservative regridding weights.
         Set temp_dir = "/foo" if you want to change the temporary directory used by nctoolkit to save temporary files.
         Set  = "/foo" if you want to change the temporary directory used by nctoolkit to save temporary files.
         Set progress to "on" or "off" if you always or never want a progress bar to show when multi-file datasets are processed. This defaults to "auto", i.e.
@@ -1792,7 +1794,8 @@ class DataSet(object):
         if new._mesh_file is not None:
             append_safe(new._mesh_file)
         if self._weights is not None:
-            append_safe(self._weights)
+            for ff in weights_files(self._weights):
+                append_safe(ff)
             append_safe(self._grid)
         return new
 
@@ -1811,7 +1814,8 @@ class DataSet(object):
                     except:
                         blah = "blah"
             if self._weights is not None:
-                remove_safe(self._weights)
+                for ff in weights_files(self._weights):
+                    remove_safe(ff)
             if self._weights is not None:
                 remove_safe(self._grid)
             if getattr(self, "_mesh_file", None) is not None:

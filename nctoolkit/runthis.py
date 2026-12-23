@@ -9,6 +9,8 @@ import signal
 
 from nctoolkit.cleanup import cleanup
 from nctoolkit.flatten import str_flatten
+from nctoolkit.grids import netcdf_names
+from nctoolkit.utils import cdo_at_least
 from nctoolkit.session import (
     session_info,
     append_safe,
@@ -203,6 +205,31 @@ def drop_unreadable(self, tool="CDO"):
 
 
 # pool = mp.get_context('fork').Pool(1)
+
+
+def warn_dropped(files, merged):
+    """
+    Warn about variables that were left out of a merge, as they are not in all files
+    """
+    # reading the names with netCDF4 is cheap, so CDO is only asked if it must be
+    try:
+        names = set()
+        for ff in files:
+            names |= set(netcdf_names(ff))
+        if names <= set(netcdf_names(merged)):
+            return None
+    except OSError:
+        pass
+
+    names = set()
+    for ff in files:
+        names |= set(nc_variables(ff))
+    removed = sorted(names - set(nc_variables(merged)))
+    if removed:
+        warnings.warn(
+            "The following variables are not in all files, so were ignored when "
+            f"merging: {','.join(removed)}"
+        )
 
 
 def run_this(os_command, self, output="one", out_file=None, suppress=False):
@@ -507,7 +534,16 @@ def run_this(os_command, self, output="one", out_file=None, suppress=False):
                 )
 
                 try:
-                    if "mergetime" in os_command:
+                    if "-mergetime " in os_command and cdo_at_least("2.4.1"):
+                        # merge the variables in every file, in one step
+                        os_command = os_command.replace(
+                            "-mergetime ", "-mergetime,names=intersect "
+                        )
+                        target = run_cdo(
+                            os_command, target, out_file, precision=self._precision
+                        )
+                        warn_dropped(self.current, target)
+                    elif "mergetime" in os_command:
                         try:
                             target = run_cdo(
                                 os_command, target, out_file, precision=self._precision
@@ -544,10 +580,6 @@ def run_this(os_command, self, output="one", out_file=None, suppress=False):
                                     os_command, target, out_file, precision=self._precision
                                 )
                     else:
-                        if session_info["cores"] > 1:
-                            if len(self) == 1:
-                               os_command = os_command.replace("cdo ", f"cdo -P {session_info['cores']} ")
-
                         target = run_cdo(
                             os_command, target, out_file, precision=self._precision
                         )
