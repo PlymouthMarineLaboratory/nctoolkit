@@ -1,6 +1,8 @@
 import os
 import warnings
 
+from nctoolkit.session import remove_safe
+
 
 def reset(self):
     """
@@ -13,13 +15,16 @@ def reset(self):
     self._history = []
     self._hold_history = []
     self._merged = False
-    self_safe = []
+    # release the files held for the commands that are being dropped
+    for ff in self._safe:
+        remove_safe(ff)
+    self._safe = []
     if os.path.exists(self[0]):
         self._thredds = False
     else:
         self._thredds = True
-    self_zip = False
-    self_format = None
+    self._zip = False
+    self._format = None
     self._precision = "default"
     self._grid = None
     self._weights = None

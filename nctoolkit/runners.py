@@ -157,7 +157,7 @@ def run_nco(command, target, out_file=None, overwrite=False):
         result = result.f_frsize * result.f_bavail
 
         if result < 1 * 1e9:
-            session_info["temp_dir"] == "/var/tmp/"
+            session_info["temp_dir"] = "/var/tmp/"
             if target.startswith("/tmp"):
                 new_target = target.replace("/tmp/", "/var/tmp/")
                 command = command.replace(target, new_target)
@@ -457,7 +457,7 @@ def run_cdo(command=None, target=None, out_file=None, overwrite=False, precision
         result = result.f_frsize * result.f_bavail
 
         if result < 1 * 1e9:
-            session_info["temp_dir"] == "/var/tmp/"
+            session_info["temp_dir"] = "/var/tmp/"
             if target.startswith("/tmp"):
                 new_target = target.replace("/tmp/", "/var/tmp/")
                 command = command.replace(target, new_target)
