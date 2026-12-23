@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import xarray as xr
 
@@ -106,6 +107,27 @@ def to_xarray(self, decode_times=True, **kwargs):
         return data
 
 
+def read_dataframe(self, decode_times, **kwargs):
+    """
+    Read a dataset into a data frame using xarray
+
+    Several files are read in dask's threads. If one file cannot be read, dask raises
+    the error while other threads are still reading. HDF5 is not thread-safe, so
+    opening any file with netCDF4 at that point can crash Python. Using a pool of our
+    own means every thread has finished before an error leaves this function.
+    """
+    data = self.to_xarray(decode_times=decode_times, **kwargs)
+    if len(self) < 2:
+        return data.to_dataframe()
+
+    import dask
+    from dask.system import CPU_COUNT
+
+    workers = dask.config.get("num_workers", None) or CPU_COUNT
+    with ThreadPoolExecutor(workers) as pool, dask.config.set(pool=pool):
+        return data.to_dataframe()
+
+
 def to_dataframe(self, decode_times=True, drop_bnds = True, **kwargs):
     """
     to_dataframe: Convert a dataset to a pandas data frame
@@ -134,13 +156,13 @@ def to_dataframe(self, decode_times=True, drop_bnds = True, **kwargs):
 
     """
     try:
-        df = self.to_xarray(decode_times=decode_times, **kwargs).to_dataframe()
+        df = read_dataframe(self, decode_times, **kwargs)
     except Exception as e:
         # xarray reads the data only now: if files cannot be read, drop them from
         # the dataset and read the rest
         if "HDF error" not in str(e) or not drop_unreadable(self, "xarray"):
             raise
-        df = self.to_xarray(decode_times=decode_times, **kwargs).to_dataframe()
+        df = read_dataframe(self, decode_times, **kwargs)
     df = df.reset_index()
     if drop_bnds:
         df = df.drop(columns=[col for col in df.columns if 'bnds' in col])

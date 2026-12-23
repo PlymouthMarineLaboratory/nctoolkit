@@ -8,6 +8,8 @@ import glob
 import os
 import shutil
 import subprocess
+import threading
+import time
 import warnings
 
 import numpy as np
@@ -496,6 +498,46 @@ class TestOtherMethods:
         assert "HDF error when reading with xarray" in found[0]
         assert ds.current == good_files
         assert df.equals(nc.open_data(good_files, checks=False).to_dataframe())
+
+    def test_to_dataframe_waits_for_reads(self, one_bad, monkeypatch):
+        # HDF5 is not thread-safe: looking for the corrupt file while xarray's other
+        # threads were still reading crashed Python
+        from xarray.backends.netCDF4_ import NetCDF4ArrayWrapper
+
+        from nctoolkit import toxarray
+
+        files, good_files, bad = one_bad
+        lock = threading.Lock()
+        reading = []
+        at_check = []
+        read = NetCDF4ArrayWrapper._getitem
+        drop = toxarray.drop_unreadable
+
+        def slow_read(self, key):
+            with lock:
+                reading.append(1)
+            try:
+                result = read(self, key)
+                # only the reads that work are slow, so the error comes first
+                if threading.current_thread() is not threading.main_thread():
+                    time.sleep(0.5)
+                return result
+            finally:
+                with lock:
+                    reading.pop()
+
+        def check(self, tool):
+            at_check.append(len(reading))
+            return drop(self, tool)
+
+        monkeypatch.setattr(NetCDF4ArrayWrapper, "_getitem", slow_read)
+        monkeypatch.setattr(toxarray, "drop_unreadable", check)
+        ds = nc.open_data(files, checks=False)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ds.to_dataframe()
+        assert at_check == [0]
+        assert ds.current == good_files
 
     @pytest.mark.parametrize(
         "name", ["tpercentile", "nco_command", "ensemble_mean_nco", "crop_nco"]
