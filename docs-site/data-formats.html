@@ -3,8 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Supported Data — NCToolkit</title>
+<title>Supported netCDF Data &amp; Grids — NCToolkit</title>
 <meta name="description" content="What netCDF data NCToolkit supports: horizontal and vertical grids, time axes, data types, and how to check CF-compliance.">
+<link rel="canonical" href="https://plymouthmarinelaboratory.github.io/nctoolkit/data-formats.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NCToolkit">
+<meta property="og:title" content="Supported netCDF Data &amp; Grids — NCToolkit">
+<meta property="og:description" content="What netCDF data NCToolkit supports: horizontal and vertical grids, time axes, data types, and how to check CF-compliance.">
+<meta property="og:url" content="https://plymouthmarinelaboratory.github.io/nctoolkit/data-formats.html">
+<meta property="og:image" content="https://plymouthmarinelaboratory.github.io/nctoolkit/assets/plots/panel_plot1.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -97,7 +105,7 @@
     <p>Poorly-defined netCDF files &mdash; for example ones with badly specified maximum/fill values &mdash; can occasionally cause computational errors even for otherwise simple calculations.</p>
 
     <h2 id="cf">Checking CF-compliance</h2>
-    <p>If you're unsure whether your files are CF-compliant, run them through the <a href="http://cfconventions.org/compliance-checker.html" target="_blank" rel="noopener">CF checker</a>. An error there usually means CDO can't fully determine the file's structure, which will block some NCToolkit operations. Most such issues can be fixed with CDO or NCO directly &mdash; reach out if you get stuck.</p>
+    <p>If you're unsure whether your files are CF-compliant, run them through the <a href="https://cfconventions.org/software.html" target="_blank" rel="noopener">CF checker</a>. An error there usually means CDO can't fully determine the file's structure, which will block some NCToolkit operations. Most such issues can be fixed with CDO or NCO directly &mdash; reach out if you get stuck.</p>
     <p>NCToolkit's own <a href="api.html#misc"><code>check()</code></a> method runs a lighter version of this alongside checks for integer data types and time axes &mdash; see <a href="troubleshoot.html">Troubleshooting</a>.</p>
 
   </div>

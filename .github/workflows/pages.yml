@@ -51,6 +51,22 @@ jobs:
           --glob "*.html"
           --exclude-selectors ".docs-toc"
           --exclude-selectors ".back-to-top"
+      - name: Keep raw plot files out of search results
+        # The Bokeh exports in assets/plots/ are opened from the guide pages
+        # but have no text or useful title of their own. Tagged here rather
+        # than in the repo so ~80 MB of files don't get rewritten in git.
+        run: |
+          python3 - docs-site/assets/plots <<'PY'
+          import sys
+          from pathlib import Path
+
+          tag = '<head>\n<meta name="robots" content="noindex, follow">'
+          for page in Path(sys.argv[1]).glob("*.html"):
+              html = page.read_text(encoding="utf-8")
+              if "<head>" not in html:
+                  raise SystemExit(f"No <head> found in {page}")
+              page.write_text(html.replace("<head>", tag, 1), encoding="utf-8")
+          PY
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

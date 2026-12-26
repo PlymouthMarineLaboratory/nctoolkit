@@ -172,6 +172,22 @@ npx -y pagefind@1.5.2 --site docs-site --glob "*.html" \
 - Styling is the `.search-dialog` block in `style.css` (Pagefind's UI
   variables mapped onto the site's design tokens).
 
+## Search engines
+
+Each top-level page carries, straight after its `<meta name="description">`,
+a `<link rel="canonical">` and the Open Graph tags used for link previews.
+When adding a page:
+
+- copy that block from an existing page and change the title, description,
+  URL and image
+- give it a title that says what the reader wants to do, e.g. "Regrid netCDF
+  Files in Python — NCToolkit", and keep `og:title` the same
+- add its URL to `sitemap.xml`
+
+The homepage's canonical URL is `.../nctoolkit/`, not `.../index.html`. Pages
+under `archive/` and the raw plots in `assets/plots/` are deliberately marked
+`noindex` (by `docs-archive.yml` and `pages.yml`) and stay out of the sitemap.
+
 ## Previewing locally
 
 ```sh

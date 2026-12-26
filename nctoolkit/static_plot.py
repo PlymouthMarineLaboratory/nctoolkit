@@ -618,7 +618,7 @@ def pub_plot(
         ccrs.NorthPolarStereo() or
         ccrs.Orthographic(central_longitude=-20, central_latitude=50), after
         import cartopy.crs as ccrs. See
-        https://scitools.org.uk/cartopy/docs/latest/reference/projections.html
+        https://cartopy.readthedocs.io/stable/reference/projections.html
         Default "auto": Robinson for global data; plain lon/lat (PlateCarree)
         if the data cross the equator or span more than 200 degrees of
         longitude; otherwise Lambert conformal, centred on the data.

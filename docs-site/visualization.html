@@ -3,8 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Visualization — NCToolkit User Guide</title>
+<title>Plot netCDF Files in Python — NCToolkit</title>
 <meta name="description" content="Interactive and publication-quality plotting of netCDF data in NCToolkit, with automatic maps, zonal profiles, heatmaps and time series.">
+<link rel="canonical" href="https://plymouthmarinelaboratory.github.io/nctoolkit/visualization.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NCToolkit">
+<meta property="og:title" content="Plot netCDF Files in Python — NCToolkit">
+<meta property="og:description" content="Interactive and publication-quality plotting of netCDF data in NCToolkit, with automatic maps, zonal profiles, heatmaps and time series.">
+<meta property="og:url" content="https://plymouthmarinelaboratory.github.io/nctoolkit/visualization.html">
+<meta property="og:image" content="https://plymouthmarinelaboratory.github.io/nctoolkit/assets/plots/panel_plot1.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -299,7 +307,7 @@ ds.pub_plot()</pre>
         <details class="option-help">
           <summary><h3>Changing the projection</h3><span class="option-help__tag">projection</span></summary>
           <div class="option-help__body">
-        <p>Any <a href="https://scitools.org.uk/cartopy/docs/latest/reference/projections.html" target="_blank" rel="noopener">cartopy projection</a>, e.g. <code>ccrs.Robinson()</code>, <code>ccrs.Mollweide()</code> or <code>ccrs.NorthPolarStereo()</code>. <code>None</code> gives plain lon/lat.</p>
+        <p>Any <a href="https://cartopy.readthedocs.io/stable/reference/projections.html" target="_blank" rel="noopener">cartopy projection</a>, e.g. <code>ccrs.Robinson()</code>, <code>ccrs.Mollweide()</code> or <code>ccrs.NorthPolarStereo()</code>. <code>None</code> gives plain lon/lat.</p>
         <p>Default: chosen from the extent of the data.</p>
         <p><a href="api.html#pub_plot">Full details</a></p>
           </div>

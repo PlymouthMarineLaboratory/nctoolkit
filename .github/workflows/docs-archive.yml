@@ -83,7 +83,10 @@ jobs:
           live_only_pages = [
               "index.html", "about.html", "adding.html", "backends.html",
               "cheatsheet.html", "data-formats.html", "datasets.html",
-              "ensembles.html", "exporting.html", "globals.html", "guide.html",
+              "ensembles.html", "exporting.html", "fvcom.html",
+              "gallery.html", "gallery-nitrate.html",
+              "gallery-ocean-temperature.html", "gallery-transects.html",
+              "globals.html", "guide.html",
               "hacks.html", "installing.html", "interpolation.html",
               "matchpoint.html", "news.html", "parallel.html", "qa.html",
               "quickstart.html", "subsetting.html", "temporals.html",
@@ -116,6 +119,8 @@ jobs:
           # Keep archived snapshots out of search results; the live docs are
           # the canonical version to index.
           sed -i 's#<meta charset="utf-8">#<meta charset="utf-8">\n<meta name="robots" content="noindex, follow">#' "$dest"/*.html
+          # A canonical link to the live page would contradict that noindex.
+          sed -i '/<link rel="canonical"/d' "$dest"/*.html
 
           echo "changed=true" >> "$GITHUB_OUTPUT"
 

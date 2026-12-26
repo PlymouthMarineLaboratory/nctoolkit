@@ -54,7 +54,7 @@ For example, netCDF files can have poorly defined maximum values that result in 
 How to check if your files are CF compliant
 ---------------------------------------
 
-If you are unsure if your files are CF compliant, you can check them using the `CF checker <http://cfconventions.org/compliance-checker.html>`__.
+If you are unsure if your files are CF compliant, you can check them using the `CF checker <https://cfconventions.org/software.html>`__.
 This is a great tool that will check your files for compliance with the CF conventions. If this throws any errors, then you might have issues analyzing the file with nctoolkit.
 An error would imply that it is not possible for CDO to figure out the structure of the file, and therefore it will not be able to perform certain operations on it.
 Most of the time you can fix these problems with CDO or NCO, so reach out to us if you need help.
