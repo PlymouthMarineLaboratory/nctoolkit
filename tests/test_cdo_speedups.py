@@ -53,8 +53,8 @@ def values(ff, name="x"):
 
 
 @pytest.fixture
-def four_cores():
-    nc.options(cores=4)
+def two_cores():
+    nc.options(cores=2)
     yield
     session_info["cores"] = 1
 
@@ -79,9 +79,9 @@ def test_to_nc_bad_compression(tmp_path, zip):
         ds.to_nc(str(tmp_path / "out.nc"), zip=zip)
 
 
-def test_threads_only_where_they_help(four_cores):
-    assert runners.add_threads("cdo -gencon,grid in out").startswith("cdo -P 4 ")
-    assert runners.add_threads("cdo -L -runmean,3 in out").startswith("cdo -P 4 -L")
+def test_threads_only_where_they_help(two_cores):
+    assert runners.add_threads("cdo -gencon,grid in out").startswith("cdo -P 2 ")
+    assert runners.add_threads("cdo -L -runmean,3 in out").startswith("cdo -P 2 -L")
     for command in ["cdo -timmean in out", "cdo -remapbil,grid in out", "ncks in out"]:
         assert runners.add_threads(command) == command
 
