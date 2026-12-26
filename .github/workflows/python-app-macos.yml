@@ -10,19 +10,33 @@ defaults:
 on:
   push:
     branches: [ master ]
+    paths-ignore:
+      - "docs-site/**"
+      - "docs/**"
   pull_request:
     branches: [ master ]
+    paths-ignore:
+      - "docs-site/**"
+      - "docs/**"
+
+# GitHub is short of macOS arm64 runners, and cancels any job that waits too
+# long for one, which fails the whole run. So ask for as few as possible: a
+# small number of groups, nothing for docs-only changes, and only the latest
+# push to a branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: macOS tests (${{ matrix.group }}/10)
+    name: macOS tests (${{ matrix.group }}/3)
 
     runs-on: "macos-latest"
 
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        group: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +74,7 @@ jobs:
         run: |
           if [ "${{ matrix.group }}" = "1" ]; then python testing/test_parallel.py; fi
           #coverage run -m pytest -n auto tests/test*.py
-          coverage run -m pytest tests/test*.py --splits 10 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks
+          coverage run -m pytest tests/test*.py --splits 3 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks
           coverage report
           coverage xml
 
