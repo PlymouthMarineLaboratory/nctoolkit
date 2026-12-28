@@ -321,6 +321,14 @@
         <div class="code-block"><pre>ds.<span class="tok-fn">monthly_anomaly</span>(baseline=[<span class="tok-num">1970</span>, <span class="tok-num">1979</span>])</pre></div>
       </div>
       <div class="option-card">
+        <div class="option-card__head"><h4>Replacing wrong or missing times with monthly ones</h4><a class="option-card__api" href="api.html#set_time_axis">set_time_axis</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">set_time_axis</span>(start=<span class="tok-str">"2000-01-01"</span>, step=<span class="tok-str">"1 month"</span>)</pre></div>
+      </div>
+      <div class="option-card">
+        <div class="option-card__head"><h4>Setting times to every 6 hours from midday</h4><a class="option-card__api" href="api.html#set_time_axis">set_time_axis</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">set_time_axis</span>(start=<span class="tok-str">"2000-01-01 12:00"</span>, step=<span class="tok-str">"6 hours"</span>)</pre></div>
+      </div>
+      <div class="option-card">
         <div class="option-card__head"><h4>Shifting times back by an hour</h4><a class="option-card__api" href="api.html#shift">shift</a></div>
         <div class="code-block"><pre>ds.<span class="tok-fn">shift</span>(hours=<span class="tok-num">-1</span>)</pre></div>
       </div>

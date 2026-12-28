@@ -220,6 +220,7 @@ Time-based methods
    :toctree: generated/
 
    DataSet.set_date
+   DataSet.set_time_axis
    DataSet.set_day
    DataSet.shift
 

@@ -2023,6 +2023,8 @@ class DataSet(object):
 
     from nctoolkit.to_lonlat import to_latlon
 
+    from nctoolkit.time_axis import set_time_axis
+
     from nctoolkit.to_nc import to_nc
 
     from nctoolkit.transect import to_transect

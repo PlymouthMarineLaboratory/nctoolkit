@@ -385,6 +385,20 @@
       </div>
     </div>
 
+    <div class="api-card" id="set_time_axis">
+      <div class="api-card__head"><div class="sig">ds.set_time_axis(start, step)</div></div>
+      <div class="api-card__body">
+        <p>Replace the times of a dataset with evenly spaced ones. Use this when times are wrong or missing. The data does not change, and existing times are ignored. The calendar is kept, and time bounds are removed. This only works on single file datasets, so use a method such as <code>merge</code> first if you have several files.</p>
+        <details class="param-details">
+          <summary>Parameters</summary>
+          <ul class="param-list">
+            <li><code class="param-name">start</code><span class="param-tag">required</span><p>Time of the first time step. Either a datetime, or text such as <code>"2000-01-01"</code> or <code>"2000-01-01 12:00"</code>.</p></li>
+            <li><code class="param-name">step</code><span class="param-tag">required</span><p>Time between time steps: a whole number of seconds, minutes, hours, days, weeks, months or years. For example <code>"1 month"</code> or <code>"6 hours"</code>.</p></li>
+          </ul>
+        </details>
+      </div>
+    </div>
+
     <div class="api-card" id="set_day">
       <div class="api-card__head"><div class="sig">ds.set_day(x)</div></div>
       <div class="api-card__body">
