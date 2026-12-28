@@ -40,9 +40,9 @@ def number(x):
     """Write a number so that CDO can read it"""
     x = x.item() if hasattr(x, "item") else x
     if not isinstance(x, numbers.Real):
-        raise TypeError(f"where: {x} is not numeric")
+        raise TypeError(f"{x} is not numeric")
     if not math.isfinite(x):
-        raise ValueError(f"where: {x} is not a finite number")
+        raise ValueError(f"{x} is not a finite number")
     x = int(x) if isinstance(x, (bool, int)) else float(x)
     return f"({x!r})" if x < 0 else repr(x)
 
@@ -254,7 +254,7 @@ def check_names(names):
     bad = [x for x in names if re.fullmatch(r"[A-Za-z_]\w*", x) is None]
     if len(bad) > 0:
         raise ValueError(
-            f"where: CDO cannot use these variable names in expressions: {', '.join(bad)}. "
+            f"CDO cannot use these variable names in expressions: {', '.join(bad)}. "
             "Please rename them first"
         )
 

@@ -87,6 +87,7 @@ Variable modification
    DataSet.rename
    DataSet.as_missing
    DataSet.missing_as
+   DataSet.clip
    DataSet.set_fill
    DataSet.sum_all
 

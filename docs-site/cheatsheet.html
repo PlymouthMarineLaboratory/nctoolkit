@@ -256,6 +256,10 @@
         <div class="option-card__head"><h4>Masking everything outside a box</h4><a class="option-card__api" href="api.html#mask_box">mask_box</a></div>
         <div class="code-block"><pre>ds.<span class="tok-fn">mask_box</span>(lon=[<span class="tok-num">-10</span>, <span class="tok-num">10</span>], lat=[<span class="tok-num">45</span>, <span class="tok-num">60</span>])</pre></div>
       </div>
+      <div class="option-card">
+        <div class="option-card__head"><h4>Keeping values that meet a condition</h4><a class="option-card__api" href="api.html#where">where</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">where</span>(<span class="tok-kw">lambda</span> x: x.sst &gt; <span class="tok-num">10</span>)</pre></div>
+      </div>
     </div>
     <h3 id="howto-temporal">Statistics over time</h3>
     <div class="option-gallery howto-gallery">
@@ -566,6 +570,10 @@ ds.<span class="tok-fn">compare</span>(<span class="tok-str">"&gt;20"</span>)</p
       <div class="option-card">
         <div class="option-card__head"><h4>Setting the numeric precision</h4><a class="option-card__api" href="api.html#set_precision">set_precision</a></div>
         <div class="code-block"><pre>ds.<span class="tok-fn">set_precision</span>(<span class="tok-str">"F64"</span>)</pre></div>
+      </div>
+      <div class="option-card">
+        <div class="option-card__head"><h4>Limiting values to a range</h4><a class="option-card__api" href="api.html#clip">clip</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">clip</span>(min=<span class="tok-num">0</span>, max=<span class="tok-num">30</span>)</pre></div>
       </div>
     </div>
     <h3 id="howto-ensembles">Ensembles &amp; merging</h3>

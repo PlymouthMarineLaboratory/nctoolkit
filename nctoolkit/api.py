@@ -1881,6 +1881,8 @@ class DataSet(object):
     from nctoolkit.compare_data import ne
     from nctoolkit.compare_data import eq
 
+    from nctoolkit.clip import clip
+
     from nctoolkit.corr import cor_space
     from nctoolkit.corr import cor_time
 

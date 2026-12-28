@@ -1270,6 +1270,20 @@
       </div>
     </div>
 
+    <div class="api-card" id="clip">
+      <div class="api-card__head"><div class="sig">ds.clip(min=None, max=None)</div></div>
+      <div class="api-card__body">
+        <p>Limit the values of all variables to a range. Values below <code>min</code> are set to <code>min</code>, and values above <code>max</code> are set to <code>max</code>. Missing values stay missing. To select a longitude and latitude box, use <code>crop</code>.</p>
+        <details class="param-details">
+          <summary>Parameters</summary>
+          <ul class="param-list">
+            <li><code class="param-name">min</code><p>Lowest value allowed. No lower limit by default.</p></li>
+            <li><code class="param-name">max</code><p>Highest value allowed. No upper limit by default.</p></li>
+          </ul>
+        </details>
+      </div>
+    </div>
+
     <div class="api-card" id="where">
       <div class="api-card__head"><div class="sig">ds.where(condition=None, other=None)</div></div>
       <div class="api-card__body">

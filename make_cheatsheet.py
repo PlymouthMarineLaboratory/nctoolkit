@@ -67,6 +67,7 @@ PAGE_1 = [
         ("ds.subset(years=[2000, 2001])", "Select a list of years."),
         ("ds.subset(months=[5, 6])", "Select a list of months."),
         ('ds.drop(variables=["var1", "var2"])', "Remove a list of variables."),
+        ("ds.where(lambda x: x.sst > 10)", "Keep values that meet a condition. Others are set to missing."),
     ]),
     ("Visualizing data", None, [
         ("ds.plot()", "Plot all data in a dataset."),
@@ -164,6 +165,7 @@ PAGE_2 = [
         ("ds.zip()", "Zip dataset files."),
         ('ds.format("nc4")', "Change the netCDF format of dataset files."),
         ("ds.as_missing([0, 100])", "Set values within a range to missing."),
+        ("ds.clip(min=0, max=30)", "Limit values to a range."),
         ('ds.rename({"old_foo": "new_foo"})', "Change the name of a variable."),
         ('ds.set_units({"var": "foo/s"})', "Set the units for a variable."),
         ('ds.set_longnames({"foo": "a long foo"})', "Set the long name for a variable."),
@@ -177,7 +179,7 @@ CREATING_VARIABLES = (
     "and timestep.",
     [
         ("ds.assign(new=lambda x: x.old + 10)", "Calculate a new variable, which is just an old one plus 10."),
-        ("ds.assign(new=lambda x: x.old > spatial_mean(x.old))", "Create a variable identifying whether a grid cell exceeds the spatial mean."),
+        ("ds.assign(new=lambda x: x.old > spatial_mean(x.old))", "Identify whether cells exceed the spatial mean."),
     ],
 )
 
@@ -185,7 +187,7 @@ REGRIDDING = (
     "Regridding", None, [
         ('ds.regrid("foo.nc")', "Regrid to a file's grid."),
         ("ds.regrid(ds2)", "Regrid to another dataset's grid."),
-        ("ds.to_latlon(lon=[lon_min, lon_max],\n              lat=[lat_min, lat_max],\n              res=[lon_res, lat_res])", "Regrid to a regular lon/lat grid with a specified extent and resolution."),
+        ("ds.to_latlon(lon=[lon_min, lon_max],\n              lat=[lat_min, lat_max],\n              res=[lon_res, lat_res])", "Regrid to a regular lon/lat grid."),
         ("ds.resample_grid(2)", "Resample, selecting every other lon/lat grid cell."),
     ]
 )
