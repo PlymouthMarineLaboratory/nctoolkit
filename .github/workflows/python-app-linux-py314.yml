@@ -32,7 +32,7 @@ jobs:
         with:
           micromamba-version: '1.4.5-0'
           environment-name: foo
-          create-args: cdo nco cartopy python=3.14
+          create-args: cdo nco cartopy python=3.14 jasper=4.2
           init-shell: >-
             bash
           cache-environment: true
