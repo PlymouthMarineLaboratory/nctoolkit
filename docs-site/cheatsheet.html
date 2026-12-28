@@ -104,6 +104,7 @@
       <li><a href="#howto-ensembles">Ensembles &amp; merging</a></li>
       <li><a href="#howto-plotting">Plotting</a></li>
       <li><a href="#howto-exporting">Exporting</a></li>
+      <li><a href="#howto-chunks">Choosing chunk sizes</a></li>
       <li><a href="#howto-diagnostics">Diagnostics &amp; file management</a></li>
       <li><a href="#howto-settings">Evaluation &amp; settings</a></li>
     </ul>
@@ -677,6 +678,10 @@ ds.<span class="tok-fn">compare</span>(<span class="tok-str">"&gt;20"</span>)</p
         <div class="code-block"><pre>ds.<span class="tok-fn">to_nc</span>(<span class="tok-str">"out.nc"</span>)</pre></div>
       </div>
       <div class="option-card">
+        <div class="option-card__head"><h4>Saving with set chunk sizes (<a href="#howto-chunks">explained below</a>)</h4><a class="option-card__api" href="api.html#to_nc">to_nc</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">to_nc</span>(<span class="tok-str">"out.nc"</span>, chunks={<span class="tok-str">"time"</span>: <span class="tok-num">-1</span>, <span class="tok-str">"lat"</span>: <span class="tok-num">20</span>, <span class="tok-str">"lon"</span>: <span class="tok-num">20</span>})</pre></div>
+      </div>
+      <div class="option-card">
         <div class="option-card__head"><h4>Converting to xarray</h4><a class="option-card__api" href="api.html#to_xarray">to_xarray</a></div>
         <div class="code-block"><pre>ds.<span class="tok-fn">to_xarray</span>()</pre></div>
       </div>
@@ -685,6 +690,84 @@ ds.<span class="tok-fn">compare</span>(<span class="tok-str">"&gt;20"</span>)</p
         <div class="code-block"><pre>ds.<span class="tok-fn">to_dataframe</span>()</pre></div>
       </div>
     </div>
+    <h3 id="howto-chunks">Choosing chunk sizes when saving</h3>
+    <p>NetCDF4 files store each variable in blocks called <strong>chunks</strong>. A chunk is always read, and unzipped, as a whole. So if you want a single value, everything else in its chunk is read too. Chunks do not change your data, but they can make a very large difference to how quickly it can be read.</p>
+    <p>By default, files normally have one chunk for each time step. That is ideal for reading maps, but slow for time series: getting the time series of one grid cell means reading the entire variable. Use the <code>chunks</code> argument of <a href="api.html#to_nc"><code>to_nc</code></a> to change this.</p>
+
+    <h4>Setting the chunk sizes</h4>
+    <p>Supply a dictionary with the names of dimensions, and the number of cells each chunk should have along them:</p>
+    <div class="code-block">
+      <div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div>
+      <pre>ds.<span class="tok-fn">to_nc</span>(<span class="tok-str">"out.nc"</span>, chunks={<span class="tok-str">"time"</span>: <span class="tok-num">100</span>, <span class="tok-str">"lat"</span>: <span class="tok-num">60</span>, <span class="tok-str">"lon"</span>: <span class="tok-num">60</span>})</pre>
+    </div>
+    <ul>
+      <li><strong>Names</strong> are those of the dimensions in the file, so they could be <code>"latitude"</code> or <code>"x"</code> instead of <code>"lat"</code>. If a name is wrong, the error message lists the ones you can use.</li>
+      <li><strong><code>-1</code></strong> means the whole dimension.</li>
+      <li><strong>Dimensions you leave out</strong> get one time step per chunk, and are otherwise not split. So <code>chunks={"lat": 60, "lon": 60}</code> stores each time step separately, in tiles of 60 by 60 cells.</li>
+      <li><strong>Sizes larger than a dimension</strong> are reduced to its length.</li>
+      <li><strong>Every variable</strong> that has one of the dimensions is changed, except coordinates such as <code>time</code> and <code>lat</code>.</li>
+    </ul>
+
+    <h4>Which sizes to use</h4>
+    <p>Match the chunks to how the file will be read:</p>
+    <div class="option-gallery howto-gallery">
+      <div class="option-card">
+        <div class="option-card__head"><h4>Reading time series at a few places</h4><a class="option-card__api" href="api.html#to_nc">to_nc</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">to_nc</span>(<span class="tok-str">"out.nc"</span>, chunks={<span class="tok-str">"time"</span>: <span class="tok-num">-1</span>, <span class="tok-str">"lat"</span>: <span class="tok-num">20</span>, <span class="tok-str">"lon"</span>: <span class="tok-num">20</span>})</pre></div>
+      </div>
+      <div class="option-card">
+        <div class="option-card__head"><h4>Reading maps, one time step at a time</h4><a class="option-card__api" href="api.html#to_nc">to_nc</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">to_nc</span>(<span class="tok-str">"out.nc"</span>, chunks={<span class="tok-str">"time"</span>: <span class="tok-num">1</span>})</pre></div>
+      </div>
+      <div class="option-card">
+        <div class="option-card__head"><h4>Reading both time series and maps</h4><a class="option-card__api" href="api.html#to_nc">to_nc</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">to_nc</span>(<span class="tok-str">"out.nc"</span>, chunks={<span class="tok-str">"time"</span>: <span class="tok-num">100</span>, <span class="tok-str">"lat"</span>: <span class="tok-num">60</span>, <span class="tok-str">"lon"</span>: <span class="tok-num">60</span>})</pre></div>
+      </div>
+      <div class="option-card">
+        <div class="option-card__head"><h4>Reading one depth at a time</h4><a class="option-card__api" href="api.html#to_nc">to_nc</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">to_nc</span>(<span class="tok-str">"out.nc"</span>, chunks={<span class="tok-str">"time"</span>: <span class="tok-num">1</span>, <span class="tok-str">"depth"</span>: <span class="tok-num">1</span>})</pre></div>
+      </div>
+    </div>
+    <p>As an example, these are the times taken to read from a zipped file with 2,000 time steps on a 1&deg; global grid (about 200 MB):</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Chunks (time, lat, lon)</th><th>Time series of one cell</th><th>Map of one time step</th></tr></thead>
+      <tbody>
+        <tr><td>Default: 1, 180, 360</td><td>2,056 ms</td><td>2 ms</td></tr>
+        <tr><td>For time series: 2000, 20, 20</td><td>15 ms</td><td>1,929 ms</td></tr>
+        <tr><td>For both: 100, 60, 60</td><td>116 ms</td><td>111 ms</td></tr>
+      </tbody>
+    </table></div>
+    <p>There is always a trade-off: the chunks that are best for time series are the worst for maps. Your own times will depend on the data and the computer.</p>
+
+    <div class="callout warn">
+      <div class="callout-title">Avoid very small and very large chunks</div>
+      <p>Aim for chunks of roughly 100,000 to 1 million values. Very small chunks zip poorly and are slow to handle: with chunks of 1 by 5 by 5, the file above was more than four times bigger and took over 2 minutes to save, not a few seconds. Very large chunks mean reading far more than you need, and those of 4 GB or more are not allowed.</p>
+    </div>
+
+    <h4>Combining chunks with other options</h4>
+    <p>Chunks work with the other arguments of <code>to_nc</code>, including zipping and <a href="api.html#subset"><code>subset</code></a> arguments. Any commands still to be run are run first:</p>
+    <div class="code-block">
+      <div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div>
+      <pre>ds.<span class="tok-fn">subset</span>(variables=<span class="tok-str">"sst"</span>)
+ds.<span class="tok-fn">to_nc</span>(<span class="tok-str">"out.nc"</span>, chunks={<span class="tok-str">"time"</span>: <span class="tok-num">-1</span>, <span class="tok-str">"lat"</span>: <span class="tok-num">20</span>, <span class="tok-str">"lon"</span>: <span class="tok-num">20</span>}, zip=<span class="tok-num">4</span>, overwrite=<span class="tok-kw">True</span>)
+
+<span class="tok-com"># only save the year 2000</span>
+ds.<span class="tok-fn">to_nc</span>(<span class="tok-str">"sst_2000.nc"</span>, chunks={<span class="tok-str">"time"</span>: <span class="tok-num">-1</span>}, year=<span class="tok-num">2000</span>)</pre>
+    </div>
+
+    <h4>Checking the chunks of a file</h4>
+    <div class="code-block">
+      <div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div>
+      <pre>nc.<span class="tok-fn">open_data</span>(<span class="tok-str">"out.nc"</span>).<span class="tok-fn">to_xarray</span>()[<span class="tok-str">"sst"</span>].encoding[<span class="tok-str">"chunksizes"</span>]</pre>
+    </div>
+
+    <h4>Good to know</h4>
+    <ul>
+      <li>Set the chunks when you save the final file. Methods used on that file afterwards write new files, which may not have the same chunks.</li>
+      <li>Files are always saved as netCDF4, as older formats do not have chunks.</li>
+      <li>Saving takes longer than normal, and needs space for an uncompressed copy of the data in the temporary directory.</li>
+      <li>As always with <code>to_nc</code>, the dataset must be a single file. Use <a href="api.html#merge"><code>merge</code></a> first if it is not.</li>
+    </ul>
     <h3 id="howto-diagnostics">Diagnostics &amp; file management</h3>
     <div class="option-gallery howto-gallery">
       <div class="option-card">

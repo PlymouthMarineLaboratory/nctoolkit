@@ -1924,7 +1924,7 @@
     <span class="kicker" id="exporting">Output &amp; formatting</span>
 
     <div class="api-card" id="to_nc">
-      <div class="api-card__head"><div class="sig">ds.to_nc(out, zip=True, overwrite=False, **kwargs)</div></div>
+      <div class="api-card__head"><div class="sig">ds.to_nc(out, zip=True, overwrite=False, chunks=None, **kwargs)</div></div>
       <div class="api-card__body">
         <p>Save a dataset to a named file. This will only work with single file datasets.</p>
         <details class="param-details">
@@ -1937,6 +1937,7 @@
           <ul class="param-list">
             <li><code class="param-name">zip</code><p>True/False depending on whether you want to zip the file. Default is True.</p></li>
             <li><code class="param-name">overwrite</code><p>If out file exists, do you want to overwrite it? Default is False.</p></li>
+            <li><code class="param-name">chunks</code><p>Dictionary of chunk sizes, such as <code>{"time": -1, "lat": 20, "lon": 20}</code>. The keys are the names of dimensions, and <code>-1</code> means the whole dimension. For dimensions not supplied, chunks have one time step and are not split in any other way. See <a href="cheatsheet.html#howto-chunks">choosing chunk sizes</a>.</p></li>
             <li><code class="param-name">kwargs</code><p>Optional arguments to be sent to subset.</p></li>
           </ul>
         </details>

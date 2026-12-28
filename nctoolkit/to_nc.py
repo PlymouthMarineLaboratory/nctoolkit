@@ -2,6 +2,7 @@ import os
 import copy
 import re
 
+from nctoolkit.chunks import check_chunks, write_chunked
 from nctoolkit.cleanup import cleanup
 from nctoolkit.runthis import run_this, run_cdo
 from nctoolkit.session import remove_safe
@@ -26,7 +27,7 @@ def _compression(zip):
     raise ValueError(f"zip={zip!r} is not valid")
 
 
-def to_nc(self, out, zip=True, overwrite=False, **kwargs):
+def to_nc(self, out, zip=True, overwrite=False, chunks=None, **kwargs):
     """
     to_nc: Save a dataset to a named file.
 
@@ -44,6 +45,11 @@ def to_nc(self, out, zip=True, overwrite=False, **kwargs):
         only be read where the zstd HDF5 filter is installed.
     overwrite : boolean
         If out file exists, do you want to overwrite it? Default is False.
+    chunks : dict
+        Chunk sizes to use in the file. The keys are the names of dimensions, and the values are the
+        number of cells in each chunk, or -1 for the whole dimension. For dimensions not supplied,
+        chunks have one time step and are not split in any other way. Not set by default, which lets CDO
+        choose. This needs space for an uncompressed copy of the data in the temporary directory.
     **kwargs : kwargs
         Optional arguments to be sent to subset.
 
@@ -66,6 +72,10 @@ def to_nc(self, out, zip=True, overwrite=False, **kwargs):
 
         >>> ds.to_nc("out.nc", year = 2000)
 
+    Files are read fastest when their chunks match how they are read. If you want to extract time series from
+    a file, you could store all time steps together, in chunks of 20 by 20 grid cells:
+
+        >>> ds.to_nc("out.nc", chunks = {"time": -1, "lat": 20, "lon": 20})
 
     """
 
@@ -74,6 +84,11 @@ def to_nc(self, out, zip=True, overwrite=False, **kwargs):
     out = os.path.expanduser(out)
 
     compression = _compression(zip)
+
+    if chunks is not None:
+        check_chunks(chunks)
+        if self._format in ["nc", "nc1", "nc2", "nc5"]:
+            raise ValueError(f'Files with the format "{self._format}" do not have chunks. Please use "nc4"')
 
     if len(self) == 0:
         raise ValueError("You cannot save an empty dataset!")
@@ -106,7 +121,25 @@ def to_nc(self, out, zip=True, overwrite=False, **kwargs):
     if (os.path.exists(out)) and (overwrite is False):
         raise ValueError("The out file exists and overwrite is set to false")
 
-    if len(kwargs) > 0:
+    if chunks is not None:
+        ds = self
+        if len(kwargs) > 0:
+            ds = self.copy()
+            ds.subset(**kwargs)
+
+        # Uncompressed data without chunks can be read quickly in any order
+        zip = zip or ds._zip
+        ds._zip = False
+        ds._format = "nc5"
+        ds.run()
+
+        write_chunked(ds.current[0], out, chunks, zip)
+        ds.history.append(f"netCDF4: saved with chunks of {chunks}")
+        ds._hold_history = copy.deepcopy(ds.history)
+        ds.current = out
+        remove_safe(out)
+
+    elif len(kwargs) > 0:
         self1 = self.copy()
 
         self1.subset(**kwargs)

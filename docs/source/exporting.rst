@@ -75,6 +75,16 @@ to ``to_nc``. An example of usage is as follows:
     ds.zip()
     ds.to_nc(outfile)
 
+You can set the chunk sizes of the file using ``chunks``. Files are read fastest when their chunks match how they are read. For example, this
+is a good choice if you want to read time series from the file:
+
+.. code:: ipython3
+
+    ds.to_nc(outfile, chunks = {"time": -1, "lat": 20, "lon": 20})
+
+The keys are the names of dimensions, and -1 means the whole dimension. For dimensions that are not supplied, chunks have one time step and are
+not split in any other way.
+
 
 Convert to pandas dataframe
 ================
