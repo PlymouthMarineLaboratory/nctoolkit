@@ -75,6 +75,7 @@
       <li><a href="#seasons">Seasons</a></li>
       <li><a href="#timesteps">Timesteps</a></li>
       <li><a href="#geographic">Geographic subsetting</a></li>
+      <li><a href="#position">Selecting by grid cell position</a></li>
     </ul>
   </aside>
 
@@ -132,6 +133,17 @@ ds.subset(time=range(<span class="tok-num">0</span>,<span class="tok-num">2</spa
       <div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div>
       <pre>ds.subset(lon=[-80, 90], lat=[50, 80])</pre>
     </div>
+
+    <h2 id="position">Selecting by grid cell position</h2>
+    <p>Use <code>x</code> and <code>y</code> to crop by position in the grid instead of by coordinates. This is useful for curvilinear grids, where a longitude/latitude box does not line up with the grid. Give the first and last position of each. Positions count from 0, and both ends are included:</p>
+    <div class="code-block">
+      <div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div>
+      <pre>ds.subset(x=[<span class="tok-num">0</span>, <span class="tok-num">10</span>], y=[<span class="tok-num">0</span>, <span class="tok-num">5</span>])      <span class="tok-com"># 11 columns and 6 rows</span>
+ds.subset(x=[<span class="tok-num">0</span>, <span class="tok-num">10</span>])                 <span class="tok-com"># all rows</span>
+ds.subset(x=range(<span class="tok-num">0</span>, <span class="tok-num">10</span>))            <span class="tok-com"># columns 0 to 9</span>
+ds.subset(x=[<span class="tok-num">-10</span>, <span class="tok-num">-1</span>])               <span class="tok-com"># the last 10 columns</span></pre>
+    </div>
+    <p>Rows and columns are in the order they are stored in the file, so <code>y=0</code> can be the northernmost or southernmost row.</p>
   </div>
 </div>
 

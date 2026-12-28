@@ -98,3 +98,25 @@ longitudes between -80 and 90 and latitudes between 50 and 80:
     ds.subset(lon = [-80, 90], lat = [50, 80])
 
 
+Selecting by grid cell position
+-------------------------------
+
+You can also crop by position in the grid, using ``x`` and ``y``. This is
+useful for curvilinear grids, where a longitude/latitude box does not line up
+with the grid. Supply the first and last position of each. Positions count
+from 0, and both ends are included:
+
+.. code:: ipython3
+
+    ds.subset(x = [0, 10], y = [0, 5])
+
+This selects 11 columns and 6 rows. If you only supply one of ``x`` and ``y``,
+all of the other is kept. Negative positions count from the end, so the
+following selects the last 10 columns:
+
+.. code:: ipython3
+
+    ds.subset(x = [-10, -1])
+
+Rows and columns are in the order they are stored in the file, so ``y = 0``
+can be the northernmost or southernmost row.

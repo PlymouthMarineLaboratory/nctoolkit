@@ -323,6 +323,8 @@
             <li><code class="param-name">range</code><p>A <code>[date_min, date_max]</code> list selecting times on or after <code>date_min</code> and before <code>date_max</code>. Dates can be datetime objects or <code>"DD/MM/YYYY"</code>-style strings.</p></li>
             <li><code class="param-name">lon</code><p>Longitude range to select, as <code>[lon_min, lon_max]</code> between -180 and 180.</p></li>
             <li><code class="param-name">lat</code><p>Latitude range to select, as <code>[lat_min, lat_max]</code> between -90 and 90.</p></li>
+            <li><code class="param-name">x</code><p>Grid columns to select by position, as <code>[first, last]</code>, a range or an int. Positions count from 0 and both ends of the list are included. Negative positions count from the end. Cannot be combined with <code>lon</code> or <code>lat</code> in one call.</p></li>
+            <li><code class="param-name">y</code><p>Grid rows to select by position, in the same way as <code>x</code>.</p></li>
             <li><code class="param-name">levels</code><p>Vertical level/depth range to select, as <code>[min_level, max_level]</code>.</p></li>
           </ul>
         </details>
