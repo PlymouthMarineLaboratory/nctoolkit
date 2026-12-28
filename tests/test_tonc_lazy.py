@@ -5,6 +5,7 @@ import pandas as pd
 import xarray as xr
 import os, pytest
 import platform
+import uuid
 
 
 class TestTonnc:
@@ -197,19 +198,25 @@ class TestTonnc:
         # only run on non-linux
         if platform.system() != "Linux":
             ff = "data/sst.mon.mean.nc"
+            # a name that no other file will have, as this is a real folder
+            out = f"~/Downloads/nctoolkit_test_{uuid.uuid4().hex}.nc"
 
-            ds = nc.open_data(ff, checks = False)
-            ds.subset(timesteps= 0)
-            ds.to_nc("~/Downloads/test.nc")
+            try:
+                ds = nc.open_data(ff, checks = False)
+                ds.subset(timesteps= 0)
+                ds.to_nc(out)
 
-            ds1 = nc.open_data("~/Downloads/test.nc", checks = False)
+                ds1 = nc.open_data(out, checks = False)
 
-            ds1 - ds
+                ds1 - ds
 
-            # make sure everything is zero in ds1
+                # make sure everything is zero in ds1
 
-            ds1.spatial_mean()
+                ds1.spatial_mean()
 
-            assert ds1.to_dataframe().sst.values[0] == 0
+                assert ds1.to_dataframe().sst.values[0] == 0
+            finally:
+                if os.path.exists(os.path.expanduser(out)):
+                    os.remove(os.path.expanduser(out))
 
 

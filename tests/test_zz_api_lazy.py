@@ -164,5 +164,5 @@ class TestApi:
 
         with pytest.raises(FileNotFoundError):
             data = nc.open_data(
-                ["nctoolkit/clip.py", "nctoolkit/regrid.py"], checks=True
+                ["data/not_a_file.nc", "data/2003.nc"], checks=True
             )
