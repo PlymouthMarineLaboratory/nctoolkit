@@ -1270,6 +1270,20 @@
       </div>
     </div>
 
+    <div class="api-card" id="where">
+      <div class="api-card__head"><div class="sig">ds.where(condition=None, other=None)</div></div>
+      <div class="api-card__body">
+        <p>Keep the values that meet a condition, e.g. <code>ds.where(lambda x: x.sst &gt; 10)</code>. All variables are changed. Values that do not meet the condition are set to missing, or to <code>other</code>. Values that were already missing stay missing.</p>
+        <details class="param-details">
+          <summary>Parameters</summary>
+          <ul class="param-list">
+            <li><code class="param-name">condition</code><span class="param-tag">required</span><p>A lambda function giving the condition, or a mask supplied as a single variable dataset or file path. Use <code>&amp;</code>, <code>|</code> and <code>~</code> for and, or and not. Values are kept where a mask is not zero. A mask needs the same grid as the dataset, and either one time step or the same number as the dataset.</p></li>
+            <li><code class="param-name">other</code><p>Value to use where the condition is not met. Defaults to missing.</p></li>
+          </ul>
+        </details>
+      </div>
+    </div>
+
     <hr class="divider">
 
     <span class="kicker" id="matchpoint">Point matchups &amp; ecological methods</span>

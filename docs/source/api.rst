@@ -247,6 +247,7 @@ Masking methods
    :toctree: generated/
 
    DataSet.mask_box
+   DataSet.where
 
 
 Anomaly methods
