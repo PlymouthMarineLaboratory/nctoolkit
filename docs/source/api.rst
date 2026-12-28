@@ -304,10 +304,10 @@ Statistical methods
    DataSet.zonal_range
    DataSet.zonal_sum
 
-   DataSet.meridonial_mean
-   DataSet.meridonial_min
-   DataSet.meridonial_max
-   DataSet.meridonial_range
+   DataSet.meridional_mean
+   DataSet.meridional_min
+   DataSet.meridional_max
+   DataSet.meridional_range
 
 
 

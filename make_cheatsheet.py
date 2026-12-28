@@ -147,7 +147,7 @@ PAGE_2 = [
         ("ds.spatial_max()", "Calculate the spatial maximum."),
         ("ds.spatial_sum()", "Calculate the spatial sum."),
         ("ds.zonal_mean()", "Calculate the zonal mean."),
-        ("ds.meridonial_mean()", "Calculate the meridonial mean."),
+        ("ds.meridional_mean()", "Calculate the meridional mean."),
         ("ds.to_transect(start=[lon1, lat1],\n               end=[lon2, lat2], nsteps=100)", "Extract a straight-line transect between two points."),
     ]),
     ("Multi-dataset methods",

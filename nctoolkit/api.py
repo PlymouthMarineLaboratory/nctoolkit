@@ -1944,10 +1944,10 @@ class DataSet(object):
     from nctoolkit.mergers import collect
     from nctoolkit.mergers import merge
 
-    from nctoolkit.meridonials import meridonial_mean
-    from nctoolkit.meridonials import meridonial_min
-    from nctoolkit.meridonials import meridonial_max
-    from nctoolkit.meridonials import meridonial_range
+    from nctoolkit.meridionals import meridional_mean
+    from nctoolkit.meridionals import meridional_min
+    from nctoolkit.meridionals import meridional_max
+    from nctoolkit.meridionals import meridional_range
 
     from nctoolkit.mp_matchers import match_points
 

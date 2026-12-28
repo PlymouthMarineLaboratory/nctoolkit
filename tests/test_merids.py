@@ -23,7 +23,7 @@ class TestClip:
     def test_merid1(self):
         ds = nc.open_data("data/vertical_tester.nc", checks=False)
         with pytest.raises(TypeError):
-            ds.meridonial_mean()
+            ds.meridional_mean()
         tracker = nc.open_data(ff, checks = False)
         n = len(nc.session_files())
         assert n == 0
@@ -31,7 +31,7 @@ class TestClip:
         tracker = nc.open_data(ff, checks = False)
         data = nc.open_data("data/sst.mon.mean.nc")
         data.tmean()
-        data.meridonial_mean()
+        data.meridional_mean()
         data.spatial_mean()
         if cdo_version() not in ["1.9.3", "1.9.4"]:
             assert data.to_dataframe().sst[0].astype("float") == 15.605058670043945 
@@ -41,7 +41,7 @@ class TestClip:
         tracker = nc.open_data(ff, checks = False)
         data = nc.open_data("data/sst.mon.mean.nc")
         data.tmean()
-        data.meridonial_min()
+        data.meridional_min()
         data.spatial_mean()
         if cdo_version() not in ["1.9.3", "1.9.4"]:
             assert (data.to_dataframe().sst[0].astype("float") == 6.8090081214904785)
@@ -51,7 +51,7 @@ class TestClip:
         tracker = nc.open_data(ff, checks = False)
         data = nc.open_data("data/sst.mon.mean.nc")
         data.tmean()
-        data.meridonial_max()
+        data.meridional_max()
         data.spatial_mean()
         if cdo_version() not in ["1.9.3", "1.9.4"]:
             assert data.to_dataframe().sst[0].astype("float") == 21.77419662475586  
@@ -61,7 +61,7 @@ class TestClip:
         tracker = nc.open_data(ff, checks = False)
         data = nc.open_data("data/sst.mon.mean.nc", checks=False)
         data.tmean()
-        data.meridonial_range()
+        data.meridional_range()
         data.spatial_mean()
         if cdo_version() not in ["1.9.3", "1.9.4"]:
             assert data.to_dataframe().sst[0].astype("float") == 14.965188026428223 

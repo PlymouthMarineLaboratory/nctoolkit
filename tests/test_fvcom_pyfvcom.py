@@ -340,7 +340,7 @@ def test_match_points(node_ds, ref):
     [
         lambda d: d.zonal_mean(),
         lambda d: d.zonal_max(),
-        lambda d: d.meridonial_mean(),
+        lambda d: d.meridional_mean(),
         lambda d: d.box_mean(),
         lambda d: d.resample_grid(1),
         lambda d: d.distribute(2, 2),

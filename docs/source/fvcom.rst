@@ -95,7 +95,7 @@ The following methods need a regular grid, or otherwise make no sense on the mes
 They raise an error saying they do not work with FVCOM data. Regrid the data first, e.g. using ``to_latlon``, if you need them.
 
 * ``zonal_mean``, ``zonal_sum``, ``zonal_min``, ``zonal_max``, ``zonal_range``
-* ``meridonial_mean``, ``meridonial_min``, ``meridonial_max``, ``meridonial_range``
+* ``meridional_mean``, ``meridional_min``, ``meridional_max``, ``meridional_range``
 * ``box_mean``, ``box_sum``, ``box_min``, ``box_max``, ``box_range``
 * ``resample_grid``, ``distribute``
 * ``invert("latitudes")``

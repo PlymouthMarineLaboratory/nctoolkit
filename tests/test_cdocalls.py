@@ -224,22 +224,22 @@ class TestCalls:
         data.zonal_range()
         assert data.history[0] == "cdo -zonrange"
 
-        # meridonial statistics
+        # meridional statistics
 
         data = nc.open_data(ff, checks = False)
-        data.meridonial_mean()
+        data.meridional_mean()
         assert data.history[0] == "cdo -mermean"
 
         data = nc.open_data(ff, checks = False)
-        data.meridonial_min()
+        data.meridional_min()
         assert data.history[0] == "cdo -mermin"
 
         data = nc.open_data(ff, checks = False)
-        data.meridonial_max()
+        data.meridional_max()
         assert data.history[0] == "cdo -mermax"
 
         data = nc.open_data(ff, checks = False)
-        data.meridonial_range()
+        data.meridional_range()
         assert data.history[0] == "cdo -merrange"
 
         # seasonal mean
