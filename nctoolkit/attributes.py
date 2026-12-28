@@ -124,6 +124,32 @@ def edit_file(ff, target, attributes, variables):
                     item.delncattr(name)
 
 
+def edit_copies(self, edit, message):
+    """Replace each file with a changed copy. edit is a function of the file and the path of its copy"""
+    targets = []
+    try:
+        for ff in self:
+            targets.append(temp_file("nc"))
+            append_safe(targets[-1])
+            edit(ff, targets[-1])
+    except Exception:
+        for target in targets:
+            remove_safe(target)
+            if os.path.exists(target):
+                os.remove(target)
+        raise
+
+    self.history.append(message)
+    self._hold_history = copy.deepcopy(self.history)
+
+    self.current = targets
+    for target in targets:
+        remove_safe(target)
+
+    cleanup()
+    self.disk_clean()
+
+
 def check_variables(self, variables):
     for ff in self:
         missing = [x for x in variables if x not in nc_variables(ff)]
@@ -166,30 +192,11 @@ def change_attributes(self, attributes, variable):
         self.cdo_command(f"-setattribute,{shlex.quote(argument)}", ensemble=False)
         return None
 
-    targets = []
-    try:
-        for ff in self:
-            targets.append(temp_file("nc"))
-            append_safe(targets[-1])
-            edit_file(ff, targets[-1], attributes, variables)
-    except Exception:
-        for target in targets:
-            remove_safe(target)
-            if os.path.exists(target):
-                os.remove(target)
-        raise
-
-    self.history.append(
-        f"netCDF4: changed attributes {', '.join(attributes)} of {', '.join(variables) or 'the file'}"
+    edit_copies(
+        self,
+        lambda ff, target: edit_file(ff, target, attributes, variables),
+        f"netCDF4: changed attributes {', '.join(attributes)} of {', '.join(variables) or 'the file'}",
     )
-    self._hold_history = copy.deepcopy(self.history)
-
-    self.current = targets
-    for target in targets:
-        remove_safe(target)
-
-    cleanup()
-    self.disk_clean()
 
 
 def set_attributes(self, attributes=None, variable=None):

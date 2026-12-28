@@ -215,10 +215,10 @@ class TestRegrid:
 
     @pytest.mark.parametrize(
         "method",
-        ["zonal_mean", "meridional_mean", "box_mean", "resample_grid", "distribute", "strip_variables"],
+        ["zonal_mean", "meridional_mean", "box_mean", "resample_grid", "distribute", "strip_variables", "wrap_lon"],
     )
     def test_what_needs_a_regular_grid_is_refused(self, nodes, method):
-        args = {"resample_grid": [2], "distribute": [2, 2]}.get(method, [])
+        args = {"resample_grid": [2], "distribute": [2, 2], "wrap_lon": ["0-360"]}.get(method, [])
         with pytest.raises(TypeError, match="does not work with FVCOM data"):
             getattr(nodes, method)(*args)
 

@@ -233,6 +233,7 @@ Interpolation, matching and resampling methods
    DataSet.to_latlon
    DataSet.match_points
    DataSet.resample_grid
+   DataSet.wrap_lon
    DataSet.time_interp
    DataSet.timestep_interp
    DataSet.fill_na

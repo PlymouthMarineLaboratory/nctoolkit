@@ -1195,6 +1195,19 @@
       </div>
     </div>
 
+    <div class="api-card" id="wrap_lon">
+      <div class="api-card__head"><div class="sig">ds.wrap_lon(to)</div></div>
+      <div class="api-card__body">
+        <p>Switch longitudes between 0 to 360 and -180 to 180. The grid cells are reordered where needed, and values do not change. This only works with regular lon/lat grids. If a global grid repeats its first column at the end, the repeated column is removed when cells are reordered. A regional grid that crosses the edge of the new range is split between its two ends.</p>
+        <details class="param-details">
+          <summary>Parameters</summary>
+          <ul class="param-list">
+            <li><code class="param-name">to</code><span class="param-tag">required</span><p>The longitude range to use. Either <code>"0-360"</code> or <code>"-180-180"</code>.</p></li>
+          </ul>
+        </details>
+      </div>
+    </div>
+
     <div class="api-card" id="fill_time">
       <div class="api-card__head"><div class="sig">ds.fill_time(method="linear", limit=None)</div></div>
       <div class="api-card__body">

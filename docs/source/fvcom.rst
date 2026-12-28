@@ -96,6 +96,7 @@ They raise an error saying they do not work with FVCOM data. Regrid the data fir
 
 * ``zonal_mean``, ``zonal_sum``, ``zonal_min``, ``zonal_max``, ``zonal_range``
 * ``meridional_mean``, ``meridional_min``, ``meridional_max``, ``meridional_range``
+* ``wrap_lon``
 * ``box_mean``, ``box_sum``, ``box_min``, ``box_max``, ``box_range``
 * ``resample_grid``, ``distribute``
 * ``invert("latitudes")``

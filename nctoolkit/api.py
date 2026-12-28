@@ -2048,6 +2048,8 @@ class DataSet(object):
 
     from nctoolkit.where import where
 
+    from nctoolkit.wrap import wrap_lon
+
     from nctoolkit.zip import zip
 
     from nctoolkit.zonals import zonal_mean
