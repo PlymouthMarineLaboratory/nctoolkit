@@ -75,6 +75,7 @@
       <li><a href="#anomalies">Anomalies</a></li>
       <li><a href="#climatologies">Calculating climatologies</a></li>
       <li><a href="#cumsum">Cumulative sums</a></li>
+      <li><a href="#tdiff">Differences between time steps</a></li>
     </ul>
   </aside>
 
@@ -133,6 +134,14 @@ ds.tmean(<span class="tok-str">"day"</span>)</pre>
       <div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div>
       <pre>ds.tcumsum()   <span class="tok-com"># over all time periods only; no `over` argument</span></pre>
     </div>
+
+    <h2 id="tdiff">Differences between time steps</h2>
+    <p>Calculate the change from each time step to the next with <a href="api.html#tdiff"><code>tdiff</code></a>. Each difference is given the time of the later time step, so the result has one time step fewer:</p>
+    <div class="code-block">
+      <div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div>
+      <pre>ds.tdiff()</pre>
+    </div>
+    <p>This only works on single file datasets. If your data is split between files, merge them first using <code>ds.merge("time")</code>.</p>
   </div>
 </div>
 

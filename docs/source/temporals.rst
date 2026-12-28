@@ -157,3 +157,17 @@ We can calculate the cumulative sum as follows:
 
 Please note that this can only calculate over all time periods, and does
 not accept an ``over`` argument.
+
+
+Differences between time steps
+------------------------------
+
+We can calculate the change from each time step to the next as follows:
+
+.. code:: ipython3
+
+    ds.tdiff()
+
+Each difference is given the time of the later time step, so the result has
+one time step fewer. This only works on single file datasets. If your data is
+split between files, merge them first using ``ds.merge("time")``.

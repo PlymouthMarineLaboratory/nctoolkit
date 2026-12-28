@@ -281,6 +281,7 @@ Statistical methods
    DataSet.trange
    DataSet.tstdev
    DataSet.tcumsum
+   DataSet.tdiff
    DataSet.tvar
 
    DataSet.cor_space

@@ -737,6 +737,13 @@
       </div>
     </div>
 
+    <div class="api-card" id="tdiff">
+      <div class="api-card__head"><div class="sig">ds.tdiff()</div></div>
+      <div class="api-card__body">
+        <p>Calculate the difference between each time step and the one before it. The result has one time step fewer, and each difference has the time of the later time step. Differences are not divided by the time between time steps. It only works on single file datasets, so use <code>ds.merge("time")</code> first if you have several files.</p>
+      </div>
+    </div>
+
     <div class="api-card" id="tvar">
       <div class="api-card__head"><div class="sig">ds.tvar(over='time', align='right', window=None)</div></div>
       <div class="api-card__body">

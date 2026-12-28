@@ -5,6 +5,7 @@ from nctoolkit.runthis import run_cdo, tidy_command, run_file, drop_corrupt
 from nctoolkit.temporals import *
 from nctoolkit.temp_file import temp_file
 from nctoolkit.session import remove_safe
+from nctoolkit.show import nc_times
 
 
 def time_stat(self, stat="mean", over="time", window = None):
@@ -594,6 +595,37 @@ def tcumsum(self, align="right"):
     self.align(align=align)
     # create cdo command and runit
     time_stat(self, stat="cumsum")
+
+
+def tdiff(self):
+    """
+    tdiff: Calculate the difference between each time step and the one before it
+
+    This only works on single file datasets. The result has one time step fewer, and each difference
+    has the time of the later time step. Differences are not divided by the time between time steps.
+
+    Examples
+    ------------
+    If you want to calculate the change from one time step to the next for all variables, do this:
+
+        >>> ds.tdiff()
+
+    """
+    if len(self) == 0:
+        raise ValueError("Failure due to empty dataset!")
+
+    # there will only be one file if a merge is still to be run
+    if len(self) > 1 and not self._merged:
+        raise ValueError(
+            "tdiff only works on single file datasets, as differences between the files would be missed. "
+            'If the files have different times, use ds.merge("time") first'
+        )
+
+    # CDO would write a file without data. The number of time steps is not known if commands are still to be run
+    if len(self.history) == len(self._hold_history) and len(nc_times(self[0])) < 2:
+        raise ValueError("tdiff requires at least 2 time steps")
+
+    self.cdo_command("-deltat", ensemble=False)
 
 
 def tpercentile(self, p=None, over="time", align="right"):

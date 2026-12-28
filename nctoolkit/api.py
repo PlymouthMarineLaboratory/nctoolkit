@@ -2012,6 +2012,7 @@ class DataSet(object):
     from nctoolkit.temporal_stat import tstdev
     from nctoolkit.temporal_stat import tsum
     from nctoolkit.temporal_stat import tcumsum
+    from nctoolkit.temporal_stat import tdiff
     from nctoolkit.temporal_stat import na_count
     from nctoolkit.temporal_stat import na_frac
 
