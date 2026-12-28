@@ -1742,6 +1742,34 @@
       </div>
     </div>
 
+    <div class="api-card" id="set_attributes">
+      <div class="api-card__head"><div class="sig">ds.set_attributes(attributes=None, variable=None)</div></div>
+      <div class="api-card__body">
+        <p>Set global attributes, or the attributes of variables, e.g. <code>ds.set_attributes({"title": "North Sea SST"})</code>. Attributes that already exist are replaced, and all others are kept. To change the fill value, use <code>set_fill</code>.</p>
+        <details class="param-details">
+          <summary>Parameters</summary>
+          <ul class="param-list">
+            <li><code class="param-name">attributes</code><span class="param-tag">required</span><p>Dictionary with the names of the attributes and their values. Values can be text, numbers or lists of numbers.</p></li>
+            <li><code class="param-name">variable</code><p>Variable, or list of variables, to set the attributes of. Global attributes are set by default.</p></li>
+          </ul>
+        </details>
+      </div>
+    </div>
+
+    <div class="api-card" id="delete_attributes">
+      <div class="api-card__head"><div class="sig">ds.delete_attributes(attributes=None, variable=None)</div></div>
+      <div class="api-card__body">
+        <p>Remove global attributes, or the attributes of variables, e.g. <code>ds.delete_attributes("comment")</code>. Attributes that do not exist are ignored.</p>
+        <details class="param-details">
+          <summary>Parameters</summary>
+          <ul class="param-list">
+            <li><code class="param-name">attributes</code><span class="param-tag">required</span><p>Attribute, or list of attributes, to remove.</p></li>
+            <li><code class="param-name">variable</code><p>Variable, or list of variables, to remove the attributes from. Global attributes are removed by default.</p></li>
+          </ul>
+        </details>
+      </div>
+    </div>
+
     <div class="api-card" id="set_longnames">
       <div class="api-card__head"><div class="sig">ds.set_longnames(name_dict=None, **kwargs)</div></div>
       <div class="api-card__body">

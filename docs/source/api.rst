@@ -97,6 +97,8 @@ netCDF file attribute modification
 .. autosummary::
    :toctree: generated/
 
+   DataSet.set_attributes
+   DataSet.delete_attributes
    DataSet.set_longnames
    DataSet.set_units
 

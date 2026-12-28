@@ -548,6 +548,18 @@ ds.<span class="tok-fn">compare</span>(<span class="tok-str">"&gt;20"</span>)</p
         <div class="code-block"><pre>ds.<span class="tok-fn">set_longnames</span>({<span class="tok-str">"sst"</span>: <span class="tok-str">"Sea surface temperature"</span>})</pre></div>
       </div>
       <div class="option-card">
+        <div class="option-card__head"><h4>Setting global attributes</h4><a class="option-card__api" href="api.html#set_attributes">set_attributes</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">set_attributes</span>({<span class="tok-str">"title"</span>: <span class="tok-str">"North Sea SST"</span>})</pre></div>
+      </div>
+      <div class="option-card">
+        <div class="option-card__head"><h4>Setting an attribute of a variable</h4><a class="option-card__api" href="api.html#set_attributes">set_attributes</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">set_attributes</span>({<span class="tok-str">"standard_name"</span>: <span class="tok-str">"sea_surface_temperature"</span>}, variable=<span class="tok-str">"sst"</span>)</pre></div>
+      </div>
+      <div class="option-card">
+        <div class="option-card__head"><h4>Removing attributes</h4><a class="option-card__api" href="api.html#delete_attributes">delete_attributes</a></div>
+        <div class="code-block"><pre>ds.<span class="tok-fn">delete_attributes</span>([<span class="tok-str">"title"</span>, <span class="tok-str">"comment"</span>])</pre></div>
+      </div>
+      <div class="option-card">
         <div class="option-card__head"><h4>Treating a range of values as missing</h4><a class="option-card__api" href="api.html#as_missing">as_missing</a></div>
         <div class="code-block"><pre>ds.<span class="tok-fn">as_missing</span>([<span class="tok-num">-5</span>, <span class="tok-num">0</span>])</pre></div>
       </div>
