@@ -5,7 +5,7 @@ from nctoolkit.session import session_info
 try:
     import matplotlib as mpl
 
-    from netCDF4 import Dataset
+    from netCDF4 import Dataset, default_fillvals
     import numpy as np
 
     import matplotlib.pyplot as plt
@@ -201,6 +201,56 @@ def _find_triangles(nc, node_dim, n_nodes, var=None):
     return tri[(tri >= 0).all(axis=1)]
 
 
+def _read_coord(x):
+    """
+    Values of the netCDF coordinate variable x, and a mask of those at its fill value.
+    valid_min, valid_max and valid_range are ignored. NEMO files rebuilt from one file
+    per processor can keep those of the first processor, which do not cover the globe
+    """
+    masked = x.mask
+    x.set_auto_mask(False)
+    try:
+        values = np.ma.getdata(x[:])
+    finally:
+        x.set_auto_mask(masked)
+    if not np.issubdtype(values.dtype, np.floating):
+        values = values.astype(float)
+
+    fills = [getattr(x, a) for a in ["_FillValue", "missing_value"] if a in x.ncattrs()]
+    if len(fills) == 0 and x.dtype.str[1:] in default_fillvals:
+        fills = [default_fillvals[x.dtype.str[1:]]]
+    missing = np.zeros(values.shape, dtype=bool)
+    for fill in fills:
+        try:
+            # fill values are packed in the same way as the data
+            fill = np.asarray(fill, dtype=x.dtype).astype(float)
+        except (TypeError, ValueError):
+            continue
+        fill = fill * getattr(x, "scale_factor", 1.0) + getattr(x, "add_offset", 0.0)
+        for ff in np.atleast_1d(fill):
+            missing |= np.isclose(values, ff, rtol=1e-6, atol=1e-9)
+    return values, missing
+
+
+def _read_lonlat(lon_var, lat_var):
+    """
+    Longitudes and latitudes, with missing points masked. A fill value can also be a
+    real coordinate, e.g. a fill value of 0 at the equator, so where it could be one,
+    2D and unstructured points are only missing if both lon and lat are
+    """
+    lon, lon_missing = _read_coord(lon_var)
+    lat, lat_missing = _read_coord(lat_var)
+    lon_real = np.isfinite(lon) & (np.abs(lon) <= 360)
+    lat_real = np.isfinite(lat) & (np.abs(lat) <= 90)
+    if lon_var.dimensions == lat_var.dimensions:
+        both = lon_missing & lat_missing
+    else:
+        both = False
+    lon = np.ma.masked_where(~np.isfinite(lon) | (lon_missing & ~lon_real) | both, lon)
+    lat = np.ma.masked_where(~np.isfinite(lat) | (lat_missing & ~lat_real) | both, lat)
+    return lon, lat
+
+
 def _find_coords(nc_file, var, mesh_files=None):
     """
     Find the lon/lat coordinates of var. Returns a dict with lon, lat, lon_bnds,
@@ -239,17 +289,17 @@ def _find_coords(nc_file, var, mesh_files=None):
 
         lon_var = found["lon"]
         lat_var = found["lat"]
-        grid["lon"] = lon_var[:]
-        grid["lat"] = lat_var[:]
+        grid["lon"], grid["lat"] = _read_lonlat(lon_var, lat_var)
 
         if lon_var.ndim == 1 and lat_var.ndim == 1:
             if lon_var.dimensions != lat_var.dimensions:
                 grid["kind"] = "regular"
                 return grid
-            for coord, key in [(lon_var, "lon_bnds"), (lat_var, "lat_bnds")]:
-                b = getattr(coord, "bounds", None)
-                grid[key] = nc.variables[b][:] if b in nc.variables else None
-            if grid["lon_bnds"] is not None and grid["lat_bnds"] is not None:
+            bounds = [getattr(coord, "bounds", None) for coord in [lon_var, lat_var]]
+            if all(b in nc.variables for b in bounds):
+                grid["lon_bnds"], grid["lat_bnds"] = _read_lonlat(
+                    *[nc.variables[b] for b in bounds]
+                )
                 grid["kind"] = "unstructured"
                 return grid
             grid["kind"] = "nodes"
@@ -313,13 +363,33 @@ def _cell_corners(x):
     return 0.25 * (x[:-1, :-1] + x[1:, :-1] + x[:-1, 1:] + x[1:, 1:])
 
 
+def _fill_positions(x, y, bad):
+    """
+    Positions for unusable points (bad), so that usable cells next to them keep their
+    shape. They continue the spacing of the nearest usable points, or take the position
+    of the nearest one if that is not possible
+    """
+    from scipy import ndimage
+
+    near = ndimage.distance_transform_edt(
+        bad, return_distances=False, return_indices=True
+    )
+    # the point on the opposite side of the nearest usable point
+    opposite = 2 * near - np.indices(bad.shape)
+    shape = np.array(bad.shape)[:, None, None]
+    inside = ((opposite >= 0) & (opposite < shape)).all(axis=0)
+    opposite = np.where(inside, opposite, near)
+    use = bad & inside & ~bad[tuple(opposite)]
+    near = tuple(near)
+    opposite = tuple(opposite)
+    return [np.where(use, 2 * z[near] - z[opposite], z[near]) for z in [x, y]]
+
+
 def _curvilinear_mesh(ax, proj, lon, lat, values, **kwargs):
     """
     Plot values on a curvilinear grid. Cell centres are projected first, so that
     cells crossing the edge of the map can be removed, rather than smeared across it
     """
-    from scipy import ndimage
-
     bad = np.ma.getmaskarray(lon)
     lon = np.where(bad, 0.0, np.ma.filled(lon, 0.0))
     lat = np.where(bad, 0.0, np.ma.filled(lat, 0.0))
@@ -330,12 +400,7 @@ def _curvilinear_mesh(ax, proj, lon, lat, values, **kwargs):
     if bad.all():
         raise ValueError("No data can be shown with this projection")
     if bad.any():
-        # give unusable points the position of the nearest usable one
-        idx = ndimage.distance_transform_edt(
-            bad, return_distances=False, return_indices=True
-        )
-        x = x[tuple(idx)]
-        y = y[tuple(idx)]
+        x, y = _fill_positions(x, y, bad)
         values = np.ma.masked_where(bad, values)
 
     x = _cell_corners(x)

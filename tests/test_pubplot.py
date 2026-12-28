@@ -325,3 +325,130 @@ class TestAntimeridian:
         h, w = img.shape[:2]
         # the missing block must be left blank rather than coloured
         assert np.allclose(img[int(h * 0.40), int(w * 0.50), :3], 1.0)
+
+
+def nemo_file(path, lon, lat, fill=0.0, **attributes):
+    """A file with SST on a curvilinear grid, with coordinates named as NEMO names them"""
+    from netCDF4 import Dataset
+
+    with Dataset(path, "w") as f:
+        f.createDimension("time_counter", None)
+        f.createDimension("y", lon.shape[0])
+        f.createDimension("x", lon.shape[1])
+        t = f.createVariable("time_counter", "f8", ("time_counter",))
+        t.units = "days since 2000-01-01"
+        t.standard_name = "time"
+        t[:] = [0]
+        for name, values, units in [
+            ("nav_lon", lon, "degrees_east"),
+            ("nav_lat", lat, "degrees_north"),
+        ]:
+            x = f.createVariable(name, "f4", ("y", "x"), fill_value=fill)
+            x.units = units
+            x.setncatts(attributes.get(name, {}))
+            x.set_auto_maskandscale(False)
+            x[:] = values
+        x = f.createVariable("sst", "f4", ("time_counter", "y", "x"), fill_value=1e20)
+        x.coordinates = "nav_lat nav_lon"
+        x.units = "degC"
+        x[:] = 20 + np.cos(np.radians(lat))[None]
+    return str(path)
+
+
+class TestCoordinates:
+    # the seam of ORCA grids is at 73E, in the Indian Ocean
+    lon, lat = np.meshgrid(
+        (np.arange(72.5, 432, 4) + 180) % 360 - 180, np.arange(-84, 85, 4.0)
+    )
+
+    def test_valid_range_of_one_tile(self, tmp_path):
+        import matplotlib.pyplot as plt
+        import cartopy.crs as ccrs
+        from nctoolkit.static_plot import _find_coords
+
+        # rebuilt NEMO files can have the valid range of the first processor only
+        ff = nemo_file(
+            tmp_path / "tile.nc",
+            self.lon,
+            self.lat,
+            nav_lon={"valid_min": np.float32(72.5), "valid_max": np.float32(117.5)},
+            nav_lat={"valid_min": np.float32(-84), "valid_max": np.float32(-72)},
+        )
+        grid = _find_coords(ff, "sst")
+        assert np.ma.getmaskarray(grid["lon"]).sum() == 0
+        assert np.ma.getmaskarray(grid["lat"]).sum() == 0
+        assert np.allclose(grid["lon"], self.lon) and np.allclose(grid["lat"], self.lat)
+
+        nc.open_data(ff, checks=False).pub_plot()
+        ax = plt.gcf().axes[0]
+        assert isinstance(ax.projection, ccrs.Robinson)
+        # only cells crossing the edge of the map are not drawn
+        values = ax.collections[0].get_array()
+        assert values.count() > 0.95 * values.size
+        plt.close("all")
+
+    def test_fill_value_that_is_a_coordinate(self, tmp_path):
+        from nctoolkit.static_plot import _find_coords
+
+        # latitude 0 is the equator, not a missing value
+        assert (self.lat == 0).any()
+        grid = _find_coords(nemo_file(tmp_path / "eq.nc", self.lon, self.lat), "sst")
+        assert np.ma.getmaskarray(grid["lat"]).sum() == 0
+
+        # 1D longitudes starting at 0
+        ff = str(tmp_path / "regular.nc")
+        xr.Dataset(
+            {"sst": (("lat", "lon"), np.ones((5, 8)))},
+            coords={"lat": np.arange(-2, 3.0), "lon": np.arange(8.0)},
+        ).to_netcdf(ff, encoding={c: {"_FillValue": 0.0} for c in ["lon", "lat"]})
+        grid = _find_coords(ff, "sst")
+        assert grid["kind"] == "regular"
+        assert np.ma.getmaskarray(grid["lon"]).sum() == 0
+        assert np.ma.getmaskarray(grid["lat"]).sum() == 0
+
+    @pytest.mark.parametrize("fill", [0.0, -1.0, 1e20])
+    def test_missing_coordinates_stay_missing(self, tmp_path, fill):
+        from nctoolkit.static_plot import _find_coords
+
+        land = np.zeros(self.lon.shape, dtype=bool)
+        land[10:12, 5:9] = True
+        lon = np.where(land, fill, self.lon)
+        lat = np.where(land, fill, self.lat)
+        grid = _find_coords(nemo_file(tmp_path / "land.nc", lon, lat, fill=fill), "sst")
+        assert (np.ma.getmaskarray(grid["lon"]) == land).all()
+        assert (np.ma.getmaskarray(grid["lat"]) == land).all()
+
+    def test_scaled_coordinates(self, tmp_path):
+        from netCDF4 import Dataset
+        from nctoolkit.static_plot import _read_coord
+
+        with Dataset(tmp_path / "packed.nc", "w") as f:
+            f.createDimension("x", 4)
+            x = f.createVariable("lon", "i2", ("x",), fill_value=-999)
+            x.scale_factor = 0.01
+            x.add_offset = 100.0
+            x[:] = np.ma.masked_array([100, 101, 102, 103], [False, True, False, False])
+            values, missing = _read_coord(x)
+            assert x.mask
+        assert list(missing) == [False, True, False, False]
+        assert np.allclose(values[~missing], [100, 102, 103])
+
+    def test_cells_next_to_missing_coordinates(self):
+        from nctoolkit.static_plot import _cell_corners, _fill_positions
+
+        # a skewed grid, with a block of points without coordinates
+        j, i = np.indices((12, 15)).astype(float)
+        x = 10 * i + 2 * j
+        y = 8 * j - i
+        bad = np.zeros(x.shape, dtype=bool)
+        bad[4:8, 5:10] = True
+        bad[0, 0] = True
+        new_x, new_y = _fill_positions(
+            np.where(bad, 0.0, x), np.where(bad, 0.0, y), bad
+        )
+        for true, new in [(x, new_x), (y, new_y)]:
+            assert np.array_equal(new[~bad], true[~bad])
+            wrong = ~np.isclose(_cell_corners(new), _cell_corners(true))
+            cells = wrong[:-1, :-1] | wrong[1:, :-1] | wrong[:-1, 1:] | wrong[1:, 1:]
+            # the outline of every usable cell is unchanged
+            assert not (cells & ~bad).any()
