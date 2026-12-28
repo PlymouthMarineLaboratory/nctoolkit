@@ -2164,7 +2164,8 @@
     <div class="api-card" id="is_corrupt">
       <div class="api-card__head"><div class="sig">ds.is_corrupt()</div></div>
       <div class="api-card__body">
-        <p>Check if files are corrupt</p>
+        <p>Check if files are corrupt. This reads everything in each of the dataset's current files, without writing anything, and prints the name of each corrupt file and what is wrong with it. Returns <code>True</code> if any file is corrupt. A warning is given for files that cannot be checked.</p>
+        <p>Large compressed files are checked faster if more cores are used, e.g. <code>nc.options(cores = 4)</code>. Values that have changed can only be found if the file stores checksums, as it does when it is compressed with zlib.</p>
       </div>
     </div>
 

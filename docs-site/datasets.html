@@ -111,11 +111,12 @@ ds.contents</pre>
       <pre>ds.check()</pre>
     </div>
     <p>This runs basic checks on data format compatibility. Install <a href="https://anaconda.org/conda-forge/cfchecker" target="_blank" rel="noopener">cfchecker</a> if you also want <a href="api.html#check"><code>check</code></a> to verify CF-compliance.</p>
-    <p>To check whether the files in a dataset are corrupt, use <a href="api.html#is_corrupt"><code>is_corrupt</code></a> &mdash; it reads and writes the source data to a temporary file, which is enough to catch corruption:</p>
+    <p>To check whether the files in a dataset are corrupt, use <a href="api.html#is_corrupt"><code>is_corrupt</code></a> &mdash; it reads everything in each file, without writing anything, and prints the name of each corrupt file and what is wrong with it. Large compressed files are checked faster if you let NCToolkit use more cores, e.g. <code>nc.options(cores = 4)</code>:</p>
     <div class="code-block">
       <div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div>
       <pre>ds.is_corrupt()</pre>
     </div>
+    <p>Values that have changed can only be found if the file stores checksums, as it does when it is compressed with zlib. Files without them, including all netCDF-3 files, can only be checked for missing or unreadable parts.</p>
 
     <h2 id="modifying">Modifying datasets</h2>
     <p>To modify a dataset, just use NCToolkit's built-in methods &mdash; they operate directly on the dataset itself. The example below selects the first time step of a sea-surface temperature dataset and plots it:</p>

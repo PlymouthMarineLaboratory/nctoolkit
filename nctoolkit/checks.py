@@ -1,5 +1,6 @@
 import xarray as xr
-from nctoolkit.temp_file import temp_file
+from nctoolkit.corruption import check_files
+from nctoolkit.session import session_info
 from netCDF4 import Dataset
 import subprocess
 import warnings
@@ -9,28 +10,35 @@ def is_corrupt(self):
     """
     is_corrupt: Check if files are corrupt
 
+    This reads everything in each of the dataset's current files, without writing
+    anything, and prints the name of each corrupt file and what is wrong with it.
+    A warning is given for files that cannot be checked, e.g. on a server that is down.
+
+    Large compressed files are checked faster if more cores are used, which can be set
+    using nc.options(cores = 4).
+
+    Values that have changed can only be found if the file stores checksums, as it does
+    when it is compressed with zlib. Files without them, including all netCDF-3 files,
+    can only be checked for missing or unreadable parts.
+
+    Returns
+    -------------
+    True if any file is corrupt, otherwise False
+
     Example
     -------
     >>> ds.is_corrupt()
     """
 
-    for ff in self:
-        the_temp = temp_file() + "nc"
-        command = f"cdo -copy {ff}  {the_temp}"
-        out = subprocess.Popen(
-            command,
-            shell=True,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
-        result, ignore = out.communicate()
-        if "error" in str(result):
-            print(f"{ff} appears to be corrupt")
-            return True
-        else:
-            blash = None
-    return False
+    files = list(self)
+    corrupt = False
+    for ff, (status, reason) in zip(files, check_files(files, session_info["cores"])):
+        if status == "corrupt":
+            print(f"{ff} appears to be corrupt: {reason}")
+            corrupt = True
+        elif status == "unchecked":
+            warnings.warn(f"Unable to check if {ff} is corrupt: {reason}")
+    return corrupt
 
 
 def check(self):
