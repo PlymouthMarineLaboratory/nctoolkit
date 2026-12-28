@@ -385,12 +385,109 @@ def _fill_positions(x, y, bad):
     return [np.where(use, 2 * z[near] - z[opposite], z[near]) for z in [x, y]]
 
 
+def _sphere_corners(lon, lat, bad, j, i):
+    """
+    Lon/lat of the 4 corners of cells (j, i) of a curvilinear grid, as the mean of the
+    surrounding centres. The means are of positions on a sphere, so that longitudes can
+    wrap and cells can be next to a pole. Neighbours that are off the grid or unusable
+    (bad) are extrapolated from the opposite side of the cell
+    """
+
+    def neighbour(dj, di):
+        jj = j + dj
+        ii = i + di
+        ok = (jj >= 0) & (jj < lon.shape[0]) & (ii >= 0) & (ii < lon.shape[1])
+        jj = np.where(ok, jj, j)
+        ii = np.where(ok, ii, i)
+        x = np.radians(lon[jj, ii])
+        y = np.radians(lat[jj, ii])
+        xyz = np.stack([np.cos(y) * np.cos(x), np.cos(y) * np.sin(x), np.sin(y)])
+        return xyz, ok & ~bad[jj, ii]
+
+    centre = neighbour(0, 0)[0]
+    points = np.empty((3, 3) + centre.shape)
+    for dj in [-1, 0, 1]:
+        for di in [-1, 0, 1]:
+            xyz, ok = neighbour(dj, di)
+            opposite, opposite_ok = neighbour(-dj, -di)
+            other = np.where(opposite_ok, 2 * centre - opposite, centre)
+            points[dj + 1, di + 1] = np.where(ok, xyz, other)
+
+    x, y, z = np.stack(
+        [
+            points[a : a + 2, b : b + 2].mean(axis=(0, 1))
+            for a, b in [(0, 0), (0, 1), (1, 1), (1, 0)]
+        ],
+        axis=-1,
+    )
+    return np.degrees(np.arctan2(y, x)), np.degrees(np.arctan2(z, np.hypot(x, y)))
+
+
+def _add_edge_cells(ax, proj, cells, lon, lon_corners, lat_corners, values):
+    """
+    Draw cells that cross the edge of the map, i.e. the longitude opposite its centre,
+    as polygons cut at the edge, one on each side. lon is the centre of each cell, and
+    cells is the collection with the rest of the grid, whose colours are used
+    """
+    from matplotlib.collections import PolyCollection
+
+    params = proj.proj4_params
+    lon_0 = float(params.get("lon_0", params.get("pm", 0)) or 0)
+    # corners relative to the centre of the map, on the same side as the cell centre
+    lon = ((lon - lon_0 + 180) % 360 - 180)[:, None]
+    lon_corners = lon + (lon_corners - lon_0 - lon + 180) % 360 - 180
+    x_size = proj.x_limits[1] - proj.x_limits[0]
+    y_size = proj.y_limits[1] - proj.y_limits[0]
+    # only cells next to a pole can cover a wide range of longitudes
+    polar = np.abs(lat_corners).max(axis=1) > 85
+    max_lon = np.where(polar, 270, 90)
+    max_x = np.where(polar, 0.8, 0.1) * x_size
+    width = np.ptp(lon_corners, axis=1)
+
+    polygons = []
+    source = []
+    for shift in [0, -360, 360]:
+        # just inside the edge, as the edge itself can be put on either side
+        side = np.clip(lon_corners + shift, -180 + 1e-4, 180 - 1e-4)
+        idx = np.where((np.ptp(side, axis=1) > 0) & (width < max_lon))[0]
+        if len(idx) == 0:
+            continue
+        xy = proj.transform_points(
+            ccrs.PlateCarree(), (side[idx] + lon_0).ravel(), lat_corners[idx].ravel()
+        )
+        xy = xy[:, :2].reshape(len(idx), -1, 2)
+        # leave out cells that would still be smeared across the map
+        with np.errstate(invalid="ignore"):
+            span = xy.max(axis=1) - xy.min(axis=1)
+            ok = np.isfinite(xy).all(axis=(1, 2))
+            ok &= (span[:, 0] < max_x[idx]) & (span[:, 1] < 0.1 * y_size)
+        polygons.append(xy[ok])
+        source.append(idx[ok])
+    if sum(len(x) for x in source) == 0:
+        return
+
+    # share the normalisation, so that the colours always match the other cells
+    cells.autoscale_None()
+    edge = PolyCollection(
+        np.concatenate(polygons),
+        edgecolors="face",
+        linewidths=0.2,
+        antialiaseds=False,
+        cmap=cells.cmap,
+        norm=cells.norm,
+    )
+    edge.set_array(values[np.concatenate(source)])
+    ax.add_collection(edge, autolim=False)
+
+
 def _curvilinear_mesh(ax, proj, lon, lat, values, **kwargs):
     """
     Plot values on a curvilinear grid. Cell centres are projected first, so that
-    cells crossing the edge of the map can be removed, rather than smeared across it
+    cells crossing the edge of the map can be removed, rather than smeared across it.
+    Those cells are then drawn separately, cut at the edge
     """
-    bad = np.ma.getmaskarray(lon)
+    bad_coords = np.ma.getmaskarray(lon)
+    bad = bad_coords
     lon = np.where(bad, 0.0, np.ma.filled(lon, 0.0))
     lat = np.where(bad, 0.0, np.ma.filled(lat, 0.0))
     xy = proj.transform_points(ccrs.PlateCarree(), lon, lat)
@@ -413,11 +510,16 @@ def _curvilinear_mesh(ax, proj, lon, lat, values, **kwargs):
 
     x_size = proj.x_limits[1] - proj.x_limits[0]
     y_size = proj.y_limits[1] - proj.y_limits[0]
-    values = np.ma.masked_where(
-        (span(x) > 0.1 * x_size) | (span(y) > 0.1 * y_size), values
+    smeared = (span(x) > 0.1 * x_size) | (span(y) > 0.1 * y_size)
+    im = Axes.pcolormesh(
+        ax, x, y, np.ma.masked_where(smeared, values), shading="flat", **kwargs
     )
 
-    return Axes.pcolormesh(ax, x, y, values, shading="flat", **kwargs)
+    j, i = np.where(smeared & ~np.ma.getmaskarray(values))
+    if len(j) > 0:
+        corners = _sphere_corners(lon, lat, bad_coords, j, i)
+        _add_edge_cells(ax, proj, im, lon[j, i], *corners, np.ma.getdata(values)[j, i])
+    return im
 
 
 def _cell_edges(x):
@@ -503,11 +605,13 @@ def _unstructured_cells(
     xy = proj.transform_points(ccrs.PlateCarree(), lon_bnds.ravel(), lat_bnds.ravel())
     xy = xy[:, :2].reshape(lon_bnds.shape + (2,))
 
-    # remove cells that span the edge of the map
+    # remove cells that span the edge of the map. These are drawn separately
     x_size = proj.x_limits[1] - proj.x_limits[0]
     with np.errstate(invalid="ignore"):
         span = xy[..., 0].max(axis=1) - xy[..., 0].min(axis=1)
-        ok = np.isfinite(xy).all(axis=(1, 2)) & (span < 0.5 * x_size)
+        finite = np.isfinite(xy).all(axis=(1, 2))
+        ok = finite & (span < 0.5 * x_size)
+        smeared = finite & ~ok
 
     cells = PolyCollection(
         xy[ok], edgecolors="face", linewidths=0.2, antialiaseds=False, **kwargs
@@ -517,6 +621,16 @@ def _unstructured_cells(
         cells.set_clim(vmin, vmax)
     ax.add_collection(cells)
     ax.autoscale_view()
+    if smeared.any():
+        _add_edge_cells(
+            ax,
+            proj,
+            cells,
+            lon[smeared, 0],
+            lon_bnds[smeared],
+            lat_bnds[smeared],
+            values[smeared],
+        )
     return cells
 
 

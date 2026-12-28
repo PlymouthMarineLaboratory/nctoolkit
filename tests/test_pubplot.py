@@ -452,3 +452,104 @@ class TestCoordinates:
             cells = wrong[:-1, :-1] | wrong[1:, :-1] | wrong[:-1, 1:] | wrong[1:, 1:]
             # the outline of every usable cell is unchanged
             assert not (cells & ~bad).any()
+
+
+class TestMapEdge:
+    """Cells crossing the edge of a global map, i.e. 180 degrees from its centre"""
+
+    def draw(self, kind, proj, land=False, **kwargs):
+        """
+        Draw a global 4 degree grid with SST = 20 + sin(lon). Returns the axes, the
+        collection of the main mesh, and a function giving the colour at a lon/lat
+        """
+        import matplotlib.pyplot as plt
+        import cartopy.crs as ccrs
+        from nctoolkit.static_plot import _curvilinear_mesh, _unstructured_cells
+
+        # centres are off 180, so that cells cross it unevenly
+        lon, lat = np.meshgrid(np.arange(73, 433, 4.0), np.arange(-88, 89, 4.0))
+        lon = (lon + 180) % 360 - 180
+        values = np.ma.masked_array(20 + np.sin(np.radians(lon)))
+        if land:
+            values[np.abs(np.abs(lon) - 180) < 12] = np.ma.masked
+        fig = plt.figure(figsize=[10, 5], dpi=100)
+        ax = fig.add_axes([0, 0, 1, 1], projection=proj)
+        ax.set_global()
+        ax.spines["geo"].set_visible(False)
+        kwargs = {"cmap": "viridis", "vmin": 19, "vmax": 21, **kwargs}
+        if kind == "curvilinear":
+            coords = [np.ma.masked_array(x) for x in [lon, lat]]
+            im = _curvilinear_mesh(ax, proj, *coords, values, **kwargs)
+        else:
+            lon_bnds = lon.ravel()[:, None] + np.array([-2, 2, 2, -2])
+            lat_bnds = lat.ravel()[:, None] + np.array([-2, -2, 2, 2])
+            im = _unstructured_cells(
+                ax, proj, lon.ravel(), lat.ravel(), lon_bnds, lat_bnds,
+                values.ravel(), **kwargs
+            )
+        ax.set_global()
+        fig.canvas.draw()
+        image = np.asarray(fig.canvas.buffer_rgba())[..., :3] / 255
+
+        def colour(x, y):
+            xy = proj.transform_point(x, y, ccrs.PlateCarree())
+            i, j = ax.transData.transform(xy)
+            return image[image.shape[0] - 1 - int(j), int(i)]
+
+        return ax, im, colour
+
+    @pytest.mark.parametrize("kind", ["curvilinear", "unstructured"])
+    @pytest.mark.parametrize("name, centre", [
+        ("Robinson", 0), ("Robinson", 150), ("PlateCarree", 0), ("PlateCarree", 180),
+    ])
+    def test_edge_is_filled(self, kind, name, centre):
+        import matplotlib.pyplot as plt
+        import cartopy.crs as ccrs
+
+        proj = getattr(ccrs, name)(central_longitude=centre)
+        ax, im, colour = self.draw(kind, proj)
+        for lat in range(-80, 81, 10):
+            # both sides of the edge, and well inside the map
+            for lon in [centre + 178.8, centre - 178.8, centre + 174, centre + 5]:
+                expected = im.cmap(im.norm(20 + np.sin(np.radians(lon))))[:3]
+                # neighbouring cells differ by up to 0.07 degrees
+                assert np.abs(colour(lon, lat) - expected).max() < 0.08, (lon, lat)
+        plt.close("all")
+
+    @pytest.mark.parametrize("kind", ["curvilinear", "unstructured"])
+    def test_land_at_the_edge_stays_blank(self, kind):
+        import matplotlib.pyplot as plt
+        import cartopy.crs as ccrs
+
+        _, _, colour = self.draw(kind, ccrs.Robinson(), land=True)
+        for lat in range(-80, 81, 10):
+            for lon in [178.8, -178.8, 172, -172]:
+                assert np.allclose(colour(lon, lat), 1), (lon, lat)
+        plt.close("all")
+
+    @pytest.mark.parametrize("kind", ["curvilinear", "unstructured"])
+    def test_no_cell_is_smeared(self, kind):
+        import matplotlib.pyplot as plt
+        import cartopy.crs as ccrs
+
+        for proj in [ccrs.Robinson(), ccrs.Orthographic(-150, 20)]:
+            ax, _, _ = self.draw(kind, proj)
+            width = proj.x_limits[1] - proj.x_limits[0]
+            for cells in ax.collections[1:]:
+                for path in cells.get_paths():
+                    x, y = path.vertices.T
+                    if proj.transform_point(0, 80, ccrs.PlateCarree())[1] > np.abs(y).max():
+                        assert np.ptp(x) < 0.1 * width
+            plt.close("all")
+
+    @pytest.mark.parametrize("kind", ["curvilinear", "unstructured"])
+    def test_edge_shares_colours(self, kind):
+        import matplotlib.pyplot as plt
+        import cartopy.crs as ccrs
+
+        ax, im, _ = self.draw(kind, ccrs.Robinson())
+        assert ax.collections[0] is im
+        assert len(ax.collections) == 2
+        im.set_clim(0, 40)
+        assert ax.collections[1].get_clim() == (0, 40)
+        plt.close("all")
