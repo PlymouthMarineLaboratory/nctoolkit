@@ -236,6 +236,7 @@ Interpolation, matching and resampling methods
    DataSet.time_interp
    DataSet.timestep_interp
    DataSet.fill_na
+   DataSet.fill_time
    DataSet.box_mean
    DataSet.box_max
    DataSet.box_min

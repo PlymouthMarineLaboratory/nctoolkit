@@ -1915,6 +1915,7 @@ class DataSet(object):
     from nctoolkit.esoteric import as_type
 
     from nctoolkit.fill import fill_na
+    from nctoolkit.fill import fill_time
 
     from nctoolkit.fldstat import spatial_mean
     from nctoolkit.fldstat import spatial_min

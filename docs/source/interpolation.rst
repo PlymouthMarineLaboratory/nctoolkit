@@ -157,6 +157,25 @@ Some times you will have data with missing values, which you want to replace wit
 .. raw:: html
    :file: interpolate_plot8.html
 
+Filling gaps in time
+--------------------
+
+Missing values can also be filled using other time steps, with the ``fill_time`` method. By default, this interpolates between the time steps on either side of each gap:
+
+.. code:: ipython3
+
+   ds.fill_time()
+
+You can instead use the nearest value in time, or the last or next valid value, and limit the number of time steps filled in each gap:
+
+.. code:: ipython3
+
+   ds.fill_time(method = "nearest")
+   ds.fill_time(method = "forward", limit = 3)
+   ds.fill_time(method = "backward")
+
+This only works on single file datasets. If your data is split between files, merge them first using ``ds.merge("time")``.
+
 Vertical interpolation
 ----------------------
 

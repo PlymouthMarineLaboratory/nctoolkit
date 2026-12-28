@@ -1188,6 +1188,20 @@
       </div>
     </div>
 
+    <div class="api-card" id="fill_time">
+      <div class="api-card__head"><div class="sig">ds.fill_time(method="linear", limit=None)</div></div>
+      <div class="api-card__body">
+        <p>Fill missing values using other time steps. This is done separately for each grid cell and vertical level. It only works on single file datasets, so use <code>ds.merge("time")</code> first if you have several files.</p>
+        <details class="param-details">
+          <summary>Parameters</summary>
+          <ul class="param-list">
+            <li><code class="param-name">method</code><p>How to fill the gaps. <code>"linear"</code> interpolates between the valid values on either side, and does not fill gaps at the start and end of the time series. <code>"nearest"</code> uses the closest valid value in time, <code>"forward"</code> the last one before the gap and <code>"backward"</code> the first one after it.</p></li>
+            <li><code class="param-name">limit</code><p>Maximum number of time steps to fill in each gap. Longer gaps are partly filled. No limit by default.</p></li>
+          </ul>
+        </details>
+      </div>
+    </div>
+
     <div class="api-card" id="box_mean">
       <div class="api-card__head"><div class="sig">ds.box_mean(x=1, y=1)</div></div>
       <div class="api-card__body">
