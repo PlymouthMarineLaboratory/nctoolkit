@@ -22,7 +22,7 @@ class TestCrop:
 
 
         ds.subset(time = 0)
-        ds.pub_plot(out = out_file, land = "grey")
+        ds.pub_plot(out = out_file, land = "grey", smooth = False)
 
         with pytest.raises(ValueError, match=r"Did you mean"):
             ds.pub_plot(grid_colourrs = "none")
@@ -42,7 +42,7 @@ class TestCrop:
 
 
         ds.assign(tos = lambda x: x.sst + 273.15)
-        ds.pub_plot(var = "sst", out = out_file, land = "grey")
+        ds.pub_plot(var = "sst", out = out_file, land = "grey", smooth = False)
 
         assert os.path.exists(out_file)
         # get file size
@@ -552,4 +552,434 @@ class TestMapEdge:
         assert len(ax.collections) == 2
         im.set_clim(0, 40)
         assert ax.collections[1].get_clim() == (0, 40)
+        plt.close("all")
+
+
+def coarse_file(path, values, lon=None, lat=None):
+    """A file with values on a regular regional grid, 1 degree apart by default"""
+    lon = np.arange(values.shape[1]) - 20.0 if lon is None else lon
+    lat = np.arange(values.shape[0]) + 40.0 if lat is None else lat
+    ds = xr.Dataset({"x": (("lat", "lon"), values)}, coords={"lat": lat, "lon": lon})
+    ds["lon"].attrs["units"] = "degrees_east"
+    ds["lat"].attrs["units"] = "degrees_north"
+    ds.to_netcdf(path)
+    return str(path)
+
+
+class TestSouthernRegions:
+    """The default projection of regional maps has to show the southern hemisphere"""
+
+    def draw(self, tmp_path, lat, curvilinear=False, **kwargs):
+        """The projection, and the share of the map that is coloured in"""
+        import matplotlib.pyplot as plt
+
+        lon = np.arange(-70, -50, 1.0)
+        if curvilinear:
+            ff = nemo_file(tmp_path / "x.nc", *np.meshgrid(lon, lat))
+        else:
+            ff = coarse_file(tmp_path / "x.nc", np.outer(np.abs(lat), -lon), lon, lat)
+        nc.open_data(ff, checks=False).pub_plot(**kwargs)
+        fig = plt.gcf()
+        fig.canvas.draw()
+        image = np.asarray(fig.canvas.buffer_rgba())[..., :3].astype(int)
+        x0, y0, x1, y1 = [int(z) for z in fig.axes[0].bbox.extents]
+        height = image.shape[0]
+        colour = np.ptp(image[height - y1 : height - y0, x0:x1], axis=2) > 12
+        proj = fig.axes[0].projection
+        plt.close("all")
+        return proj, colour.mean()
+
+    @pytest.mark.parametrize("curvilinear", [False, True])
+    @pytest.mark.parametrize("south, north", [(-75, -55), (-45, -31), (-25, -5)])
+    def test_not_blank(self, tmp_path, south, north, curvilinear):
+        lat = np.arange(south, north, 1.0)
+        kwargs = {"curvilinear": curvilinear, "coast": None, "land": None}
+        proj, coloured = self.draw(tmp_path, lat, **kwargs)
+        assert coloured > 0.5
+        # it is a mirror image of the map of the same region in the north
+        north_proj, north_coloured = self.draw(tmp_path, -lat[::-1], **kwargs)
+        assert abs(coloured - north_coloured) < 0.02
+        assert type(proj) is type(north_proj)
+        assert [proj.proj4_params[k] for k in ["lat_1", "lat_2"]] == [-33, -45]
+
+    def test_extent(self, tmp_path):
+        lat = np.arange(-75, -55, 1.0)
+        _, coloured = self.draw(tmp_path, lat, extent=[-65, -55, -70, -60])
+        assert coloured > 0.8
+
+    def test_northern_regions_are_unchanged(self, tmp_path):
+        import cartopy.crs as ccrs
+
+        proj, _ = self.draw(tmp_path, np.arange(40, 60, 1.0))
+        assert proj == ccrs.LambertConformal(
+            central_longitude=proj.proj4_params["lon_0"],
+            central_latitude=proj.proj4_params["lat_0"],
+        )
+
+
+class TestMapOptions:
+    """The area shown, the size of the figure and the grid lines"""
+
+    @pytest.fixture
+    def world(self, tmp_path):
+        """A coarse grid that goes around the globe, but does not reach the poles"""
+        lon, lat = np.arange(5, 360, 10.0), np.arange(-75, 76, 10.0)
+        values = np.cos(np.radians(lat))[:, None] + np.sin(np.radians(lon)) + 5
+        return coarse_file(tmp_path / "world.nc", values, lon, lat)
+
+    @pytest.mark.parametrize(
+        "name, centre, extent, expected",
+        [
+            # west, east, south and north edges, on both sides of the antimeridian
+            ("PlateCarree", 0, [-60, 60, -30, 30], [-60, 60, -30, 30]),
+            ("PlateCarree", 0, [-180, 180, 50, 90], [-180, 180, 50, 90]),
+            ("PlateCarree", 0, [0, 360, -60, 60], [-180, 180, -60, 60]),
+            ("PlateCarree", 180, [170, -170, -45, -30], [-10, 10, -45, -30]),
+            ("PlateCarree", 180, [120, 290, -30, 30], [-60, 110, -30, 30]),
+            ("PlateCarree", 180, [100, 180, -50, 0], [-80, 0, -50, 0]),
+            ("PlateCarree", 180, [-90, 0, 10, 50], [90, 180, 10, 50]),
+            ("PlateCarree", 180, [-180, 180, -90, 90], [-180, 180, -90, 90]),
+        ],
+    )
+    def test_extent(self, name, centre, extent, expected):
+        import cartopy.crs as ccrs
+        import matplotlib.pyplot as plt
+        from nctoolkit.static_plot import _set_extent
+
+        proj = getattr(ccrs, name)(central_longitude=centre)
+        ax = plt.figure().add_subplot(projection=proj)
+        _set_extent(ax, extent)
+        assert np.allclose([*ax.get_xlim(), *ax.get_ylim()], expected, atol=1e-4)
+        plt.close("all")
+
+    @pytest.mark.parametrize("extent", [[-180, 180, 50, 90], [0, 360, 50, 90]])
+    def test_extent_around_the_pole(self, extent):
+        import cartopy.crs as ccrs
+        import matplotlib.pyplot as plt
+        from nctoolkit.static_plot import _set_extent
+
+        proj = ccrs.NorthPolarStereo()
+        ax = plt.figure().add_subplot(projection=proj)
+        _set_extent(ax, extent)
+        r = proj.transform_point(90, 50, ccrs.PlateCarree())[0]
+        assert np.allclose([*ax.get_xlim(), *ax.get_ylim()], [-r, r, -r, r], rtol=1e-3)
+        # an area that the projection cannot show
+        ax = plt.figure().add_subplot(projection=ccrs.Orthographic(0, 90))
+        with pytest.raises(ValueError, match="cannot be shown"):
+            _set_extent(ax, [-180, 180, -80, -40])
+        plt.close("all")
+
+    @pytest.mark.parametrize("centre", [0, 180])
+    def test_extent_of_the_whole_globe(self, centre):
+        import cartopy.crs as ccrs
+        import matplotlib.pyplot as plt
+        from nctoolkit.static_plot import _set_extent
+
+        for proj in [ccrs.Robinson(centre), ccrs.Mollweide(centre), ccrs.Orthographic(centre)]:
+            for extent in [[-180, 180, -90, 90], [0, 360, -90, 90]]:
+                ax = plt.figure().add_subplot(projection=proj)
+                _set_extent(ax, extent)
+                limits = [*proj.x_limits, *proj.y_limits]
+                size = proj.x_limits[1]
+                assert np.allclose([*ax.get_xlim(), *ax.get_ylim()], limits, atol=0.01 * size)
+                plt.close("all")
+
+    def test_extent_of_plots(self, world):
+        import cartopy.crs as ccrs
+        import matplotlib.pyplot as plt
+
+        extent = [-60, 60, -30, 30]
+        kwargs = dict(projection=ccrs.PlateCarree(), extent=extent)
+        nc.open_data(world, checks=False).pub_plot(**kwargs)
+        ax = plt.gcf().axes[0]
+        assert np.allclose([*ax.get_xlim(), *ax.get_ylim()], extent)
+        plt.close("all")
+
+    def test_size_of_wide_maps(self, world):
+        import cartopy.crs as ccrs
+        import matplotlib.pyplot as plt
+
+        # the shortest way between the edges of the map is only 10 degrees
+        nc.open_data(world, checks=False).pub_plot(projection=ccrs.Mollweide())
+        width, height = plt.gcf().get_size_inches()
+        assert 1.5 < width / height < 3
+        plt.close("all")
+
+    @pytest.mark.parametrize("smooth", [True, False])
+    def test_grid(self, tmp_path, smooth):
+        import matplotlib.pyplot as plt
+
+        j, i = np.indices((12, 18))
+        ff = coarse_file(tmp_path / "x.nc", 10 + np.sin(i / 3.0) + 0.1 * j)
+        kwargs = {"coast": None} if smooth else {"coast": None, "smooth": False}
+        images, labels = {}, {}
+        for name, options in {
+            "lines": {},
+            "none": {"grid": False},
+            "red": {"grid": False, "grid_colour": "red"},
+        }.items():
+            nc.open_data(ff, checks=False).pub_plot(**options, **kwargs)
+            fig = plt.gcf()
+            fig.canvas.draw()
+            images[name] = np.asarray(fig.canvas.buffer_rgba()).astype(int)
+            gridliner = fig.axes[0]._gridliners[0] if hasattr(fig.axes[0], "_gridliners") else [
+                x for x in fig.axes[0].artists if type(x).__name__ == "Gridliner"
+            ][0]
+            labels[name] = [x.get_text() for x in gridliner.label_artists if x.get_visible()]
+            plt.close("all")
+        # the lines are gone, whatever their colour, and the labels stay
+        assert (images["lines"] != images["none"]).any()
+        assert np.array_equal(images["none"], images["red"])
+        assert len(labels["none"]) > 3 and labels["none"] == labels["lines"]
+
+
+class TestSmooth:
+    """Blending of colours between the centres of large cells"""
+
+    def field(self, ny=12, nx=18):
+        j, i = np.indices((ny, nx))
+        return np.ma.masked_array(10 + np.sin(i / 3.0) * np.cos(j / 4.0) + 0.1 * j)
+
+    @pytest.mark.parametrize("n", [3, 5, 9])
+    @pytest.mark.parametrize("log", [False, True])
+    def test_values(self, n, log):
+        from nctoolkit.static_plot import _smooth_values
+
+        values = self.field()
+        values[3:6, 4:9] = np.ma.masked
+        values[9, 12] = np.ma.masked
+        new = _smooth_values(values, n, log=log)
+        assert new.shape == (values.shape[0] * n, values.shape[1] * n)
+        # exact at the centre of each cell, which has data if the cell does
+        centre = new[n // 2 :: n, n // 2 :: n]
+        assert (np.ma.getmaskarray(centre) == np.ma.getmaskarray(values)).all()
+        assert np.ma.allclose(centre, values)
+        assert new.min() >= values.min() and new.max() <= values.max()
+        # neighbouring cells are closer to each other than in the original grid
+        assert np.abs(np.diff(new, axis=1)).max() < np.abs(np.diff(values, axis=1)).max()
+
+    def test_values_are_linear(self):
+        from nctoolkit.static_plot import _smooth_values
+
+        values = np.ma.masked_array(np.tile(np.arange(1.0, 9), (6, 1)))
+        new = _smooth_values(values, 5)
+        assert np.allclose(new[0, 2:-2], np.linspace(1, 8, 36))
+
+    def test_edge_of_data(self):
+        from nctoolkit.static_plot import _smooth_values
+
+        n = 9
+        values = self.field(12, 12)
+        # land with a straight edge, and a single cell of data within it
+        values[:, 6:] = np.ma.masked
+        values[4, 9] = 10.0
+        show = ~np.ma.getmaskarray(_smooth_values(values, n))
+        # a straight edge stays where it is, midway between the cell centres
+        assert show[:, : 6 * n].all() and not show[:, 6 * n : 8 * n].any()
+        # single cells stay whole
+        assert show[4 * n : 5 * n, 9 * n : 10 * n].all()
+        assert show[:, 6 * n :].sum() == n * n
+
+        # a stair step loses its corners, and fills the ones between them
+        values = self.field(12, 12)
+        j, i = np.indices(values.shape)
+        values[i > j] = np.ma.masked
+        show = ~np.ma.getmaskarray(_smooth_values(values, n))
+        assert not show[5 * n, 6 * n - 1] and show[6 * n - 2, 6 * n]
+        blocks = np.repeat(np.repeat(~np.ma.getmaskarray(values), n, 0), n, 1)
+        assert abs(show.mean() - blocks.mean()) < 0.01
+
+    def test_missing_values_do_not_spread(self):
+        from nctoolkit.static_plot import _smooth_values
+
+        values = self.field()
+        values.data[2:5, 2:5] = -1e20
+        values[2:5, 2:5] = np.ma.masked
+        values.data[8, 8] = np.nan
+        new = _smooth_values(values, 5)
+        assert np.isfinite(new.compressed()).all()
+        assert new.min() > 5
+
+    def test_zeros(self):
+        from nctoolkit.static_plot import _smooth_values, _zeros_are_land
+
+        # zeros on land next to large values: no blending between them
+        values = self.field()
+        values[:, 10:] = 0
+        assert _zeros_are_land(values.data, np.ones(values.shape, dtype=bool))
+        new = _smooth_values(values, 5)
+        assert ((new == 0) | (new > 5)).all()
+        assert (new[:, 50:] == 0).all() and (new[:, :50] > 5).all()
+
+        # real zeros, which the values fall to gradually, are blended as usual
+        values = np.ma.masked_array(np.maximum(self.field() - 10, 0))
+        values[:, 10:] = 0
+        values = np.ma.masked_array(np.clip(10 - np.indices((12, 18))[1], 0, None) * 1.0)
+        assert not _zeros_are_land(values.data, np.ones(values.shape, dtype=bool))
+        new = _smooth_values(values, 5)
+        assert ((new > 0) & (new < 1)).any()
+
+    @pytest.mark.parametrize("repeated", [0, 1, 2])
+    def test_seam(self, repeated):
+        from nctoolkit.static_plot import _columns_overlap, _smooth_curvilinear
+
+        # a global grid with its seam at 73E, and repeated columns, as in NEMO files
+        lon, lat = np.meshgrid(75.0 + 4 * np.arange(90 + repeated), np.arange(-80, 81, 4.0))
+        lon = (lon + 180) % 360 - 180
+        x, y = np.radians(lon), np.radians(lat)
+        xyz = np.stack([np.cos(y) * np.cos(x), np.cos(y) * np.sin(x), np.sin(y)])
+        bad = np.zeros(lon.shape, dtype=bool)
+        assert _columns_overlap(xyz, bad) == repeated
+        assert _columns_overlap(xyz[:, :, :60], bad[:, :60]) is None
+
+        values = np.ma.masked_array(np.sin(x) + 3)
+        coords = [np.ma.masked_array(z) for z in [lon, lat]]
+        new_lon, new_lat, new = _smooth_curvilinear(*coords, values, 3)
+        # also right at the seam, and where longitudes jump from 180 to -180
+        assert np.abs(new - (np.sin(np.radians(new_lon)) + 3)).max() < 0.002
+        assert np.allclose(new_lat[1::3, 1::3], lat, atol=1e-6)
+        assert np.allclose(np.cos(np.radians(new_lon[1::3, 1::3] - lon)), 1)
+
+    def test_missing_coordinates(self):
+        from nctoolkit.static_plot import _smooth_curvilinear
+
+        lon, lat = np.meshgrid(np.arange(20.0), np.arange(30, 45.0))
+        bad = np.zeros(lon.shape, dtype=bool)
+        bad[5:9, 6:12] = True
+        coords = [np.ma.masked_array(np.where(bad, -1, z), bad) for z in [lon, lat]]
+        new_lon, new_lat, new = _smooth_curvilinear(*coords, self.field(15, 20), 5)
+        i = (np.arange(100) + 0.5) / 5 - 0.5
+        j = (np.arange(75) + 0.5) / 5 - 0.5 + 30
+        show = ~np.ma.getmaskarray(new)
+        assert show.sum() < 0.95 * show.size
+        # positions next to missing ones are not pulled towards them
+        assert np.abs(new_lon - i)[show].max() < 0.01
+        assert np.abs(new_lat - j[:, None])[show].max() < 0.01
+
+    def test_wrong_coordinates(self):
+        from nctoolkit.static_plot import _smooth_curvilinear, _stray_coords
+
+        # one cell in the wrong place, as in the last row of some ORCA2 files
+        lon, lat = np.meshgrid(np.arange(20.0), np.arange(30, 45.0))
+        lat[14, 12] = 70
+        coords = [np.ma.masked_array(z) for z in [lon, lat]]
+        new_lon, new_lat, new = _smooth_curvilinear(*coords, self.field(15, 20), 5)
+        show = ~np.ma.getmaskarray(new)
+        centre = show[2::5, 2::5]
+        assert not centre[14, 12] and centre.sum() == centre.size - 1
+        # the cells around it are not stretched towards it
+        assert new_lat[show].max() < 45
+
+        # a jump between two parts of a grid, or between rows, is not an error
+        def stray(lon, lat):
+            x, y = np.radians(lon), np.radians(lat)
+            xyz = np.stack([np.cos(y) * np.cos(x), np.cos(y) * np.sin(x), np.sin(y)])
+            return _stray_coords(xyz, np.zeros(lon.shape, dtype=bool)).sum()
+
+        lat[14, 12] = 44
+        assert stray(lon, lat) == 0
+        assert stray(np.where(lon > 9, lon + 100, lon), lat) == 0
+        assert stray(lon, np.where(lat > 40, lat + 20, lat)) == 0
+
+    def test_regular_grid_with_poles(self):
+        from nctoolkit.static_plot import _smooth_regular, _split_antimeridian
+
+        lon = np.arange(0, 360, 5.0)
+        lat = np.arange(90, -91, -5.0)
+        values = np.ma.masked_array(np.cos(np.radians(lon)) + lat[:, None] / 90 + 5)
+        new_lon, new_lat, new = _smooth_regular(lon, lat, values, 3)
+        assert new.shape == (new_lat.size, new_lon.size)
+        assert np.abs(new_lat).max() < 90
+        assert np.isclose(np.ptp(new_lon) + new_lon[1] - new_lon[0], 360)
+        expected = np.cos(np.radians(new_lon)) + new_lat[:, None] / 90 + 5
+        assert np.abs(new - expected).max() < 0.02
+        # the smaller cells can still be split at the edge of the map
+        lon_edges, _, _ = _split_antimeridian(new_lon, new_lat, new)
+        assert lon_edges[0] == -180 and lon_edges[-1] == 180
+
+    def cells(self, ff, lines=True, **kwargs):
+        """Number of cells drawn, the picture, colour limits and position of the map"""
+        import matplotlib.pyplot as plt
+
+        nc.open_data(ff, checks=False).pub_plot(**kwargs)
+        fig = plt.gcf()
+        if not lines:
+            for artist in fig.axes[0].artists:
+                artist.xlines = artist.ylines = False
+        fig.canvas.draw()
+        image = np.asarray(fig.canvas.buffer_rgba())[..., :3].astype(int)
+        im = fig.axes[0].collections[0]
+        out = np.size(im.get_array()), image, im.get_clim(), fig.axes[0].get_position().bounds
+        plt.close("all")
+        return out
+
+    def test_pub_plot(self, tmp_path):
+        values = self.field().data
+        ff = coarse_file(tmp_path / "coarse.nc", values)
+        flat, before, limits, position = self.cells(ff, smooth=False)
+        smooth, after, new_limits, new_position = self.cells(ff)
+        assert flat == values.size
+        assert smooth > 9 * flat
+        assert np.allclose(limits, new_limits) and np.allclose(limits, [values.min(), values.max()])
+        assert np.allclose(position, new_position, atol=0.002)
+        # no pixel is next to one of a clearly different colour
+        options = dict(coast=None, lines=False, limits=[8, 13])
+        jumps = []
+        for x in [self.cells(ff, smooth=s, **options)[1] for s in [False, True]]:
+            x = x[x.shape[0] // 3 : x.shape[0] // 2, x.shape[1] // 3 : x.shape[1] // 2]
+            jumps.append(np.abs(np.diff(x, axis=1)).max())
+        assert jumps[1] < 0.5 * jumps[0]
+        with pytest.raises(TypeError):
+            nc.open_data(ff, checks=False).pub_plot(smooth="yes")
+
+    def test_extent(self, tmp_path):
+        # only the cells in view are split
+        values = self.field(100, 120).data
+        lat = np.linspace(41, 60, 100)
+        ff = coarse_file(tmp_path / "x.nc", values, np.linspace(-30, 10, 120), lat)
+        n = self.cells(ff, extent=[-12, -8, 48, 50])[0]
+        assert values.size < n < 200 * values.size
+        _, before, _, _ = self.cells(ff, extent=[-12, -8, 48, 50], smooth=False)
+        _, after, _, _ = self.cells(ff, extent=[-12, -8, 48, 50])
+        # the whole view is still filled, with similar colours
+        assert before.shape == after.shape
+        assert np.abs(before - after).mean() < 6
+
+    def test_unchanged_grids(self, tmp_path):
+        # cells smaller than a pixel
+        fine = np.random.default_rng(1).random((600, 900))
+        lon, lat = np.linspace(-20, 10, 900), np.linspace(40, 60, 600)
+        ff = coarse_file(tmp_path / "fine.nc", fine, lon, lat)
+        n, image, _, _ = self.cells(ff)
+        assert n == fine.size
+        assert np.array_equal(image, self.cells(ff, smooth=False)[1])
+        # integers, a mask stored as floats, and classes
+        j, i = np.indices((12, 18))
+        for k, values in enumerate([(i * j).astype("int32"), (i > j) * 1.0, (i // 4) * 1.0]):
+            ff = coarse_file(tmp_path / f"{k}.nc", values)
+            assert self.cells(ff)[0] == values.size
+
+    def test_log_scale(self, tmp_path):
+        j, i = np.indices((12, 18))
+        values = 10 ** (i / 4.0 + j / 50.0)
+        ff = coarse_file(tmp_path / "log.nc", values)
+        n, _, limits, _ = self.cells(ff, norm="log")
+        assert n > values.size
+        assert np.allclose(limits, [values.min(), values.max()])
+
+    @pytest.mark.parametrize("extension", ["pdf", "svg"])
+    def test_vector_formats(self, tmp_path, extension):
+        import matplotlib.pyplot as plt
+
+        ff = coarse_file(tmp_path / "coarse.nc", self.field().data)
+        out = str(tmp_path / f"map.{extension}")
+        nc.open_data(ff, checks=False).pub_plot(out=out, coast=None)
+        assert plt.gcf().axes[0].collections[0].get_rasterized()
+        # an image, and not one shape per cell
+        assert os.path.getsize(out) < 3e6
+        content = open(out, "rb").read()
+        assert (b"/Image" if extension == "pdf" else b"data:image/png") in content
+        # the image has at least 300 dots per inch
+        nc.open_data(ff, checks=False).pub_plot(out=out, coast=None, dpi=50)
+        assert abs(os.path.getsize(out) - len(content)) < 0.2 * len(content)
         plt.close("all")

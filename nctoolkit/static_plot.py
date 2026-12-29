@@ -13,6 +13,9 @@ try:
     import cartopy.crs as ccrs
     import cartopy.feature as cfeature
 
+    # shapely is installed with cartopy
+    from shapely.geometry import LineString
+
     import sys
 
     # this is to fix some bug in themodules that should be solved with the right version of modules loaded
@@ -39,6 +42,16 @@ def haversine(lon1, lat1, lon2, lat2):
     dlat = lat2 - lat1
     a = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
     return 2 * 6371 * asin(sqrt(a))
+
+
+def _map_width(west, east, lat):
+    """
+    Distance in km between two longitudes. Maps wider than 180 degrees are measured in
+    halves, as the shortest way between their edges is around the other side
+    """
+    if east - west <= 180:
+        return haversine(west, lat, east, lat)
+    return 2 * haversine(west, lat, 0.5 * (west + east), lat)
 
 
 def fix_long(x):
@@ -480,14 +493,12 @@ def _add_edge_cells(ax, proj, cells, lon, lon_corners, lat_corners, values):
     ax.add_collection(edge, autolim=False)
 
 
-def _curvilinear_mesh(ax, proj, lon, lat, values, **kwargs):
+def _projected_corners(proj, lon, lat):
     """
-    Plot values on a curvilinear grid. Cell centres are projected first, so that
-    cells crossing the edge of the map can be removed, rather than smeared across it.
-    Those cells are then drawn separately, cut at the edge
+    Corners of the cells of a curvilinear grid on the map, and a mask of the cells whose
+    centres are missing or cannot be shown
     """
-    bad_coords = np.ma.getmaskarray(lon)
-    bad = bad_coords
+    bad = np.ma.getmaskarray(lon)
     lon = np.where(bad, 0.0, np.ma.filled(lon, 0.0))
     lat = np.where(bad, 0.0, np.ma.filled(lat, 0.0))
     xy = proj.transform_points(ccrs.PlateCarree(), lon, lat)
@@ -498,10 +509,21 @@ def _curvilinear_mesh(ax, proj, lon, lat, values, **kwargs):
         raise ValueError("No data can be shown with this projection")
     if bad.any():
         x, y = _fill_positions(x, y, bad)
-        values = np.ma.masked_where(bad, values)
+    return _cell_corners(x), _cell_corners(y), bad
 
-    x = _cell_corners(x)
-    y = _cell_corners(y)
+
+def _curvilinear_mesh(ax, proj, lon, lat, values, **kwargs):
+    """
+    Plot values on a curvilinear grid. Cell centres are projected first, so that
+    cells crossing the edge of the map can be removed, rather than smeared across it.
+    Those cells are then drawn separately, cut at the edge
+    """
+    x, y, bad = _projected_corners(proj, lon, lat)
+    if bad.any():
+        values = np.ma.masked_where(bad, values)
+    bad_coords = np.ma.getmaskarray(lon)
+    lon = np.where(bad_coords, 0.0, np.ma.filled(lon, 0.0))
+    lat = np.where(bad_coords, 0.0, np.ma.filled(lat, 0.0))
 
     # remove cells that span the edge of the map
     def span(z):
@@ -706,6 +728,379 @@ def _unstructured_nodes(
     return im
 
 
+# largest number of cells drawn when smoothing, which limits the time and memory used
+MAX_SMOOTH_CELLS = 4e6
+
+# formats that store shapes, where a smoothed map is better saved as an image
+VECTOR_FORMATS = [".pdf", ".svg", ".svgz", ".eps", ".ps"]
+
+
+def _output_dpi(fig, out, dpi):
+    """Resolution that maps are saved with. In vector formats this is at least 300"""
+    if isinstance(dpi, str) or dpi is None:
+        dpi = fig.dpi
+    if out is not None and os.path.splitext(str(out))[1].lower() in VECTOR_FORMATS:
+        dpi = max(dpi, 300)
+    return dpi
+
+
+def _save_figure(fig, out, dpi):
+    """Save fig, with enough resolution for any smoothed maps in a vector format"""
+    if any(c.get_rasterized() for ax in fig.axes for c in ax.collections):
+        if os.path.splitext(str(out))[1].lower() in VECTOR_FORMATS:
+            dpi = _output_dpi(fig, out, dpi)
+    fig.savefig(out, dpi=dpi)
+
+
+def _is_categorical(values):
+    """Do values look like classes or a mask, whose colours should not be blended?"""
+    valid = np.ma.masked_invalid(values).compressed()
+    return len(np.unique(valid)) <= min(20, valid.size / 4)
+
+
+def _zeros_are_land(values, valid):
+    """
+    Are zeros a stand-in for land? If so there is a jump between them and the values
+    next to them, about as large as the values. Real zeros are next to small values
+    """
+    zero = valid & (values == 0)
+    other = valid & (values != 0)
+    if not zero.any() or not other.any():
+        return False
+    size = np.abs(values)
+    jumps = np.concatenate(
+        [
+            size[:, 1:][zero[:, :-1] & other[:, 1:]],
+            size[:, :-1][zero[:, 1:] & other[:, :-1]],
+            size[1:][zero[:-1] & other[1:]],
+            size[:-1][zero[1:] & other[:-1]],
+        ]
+    )
+    return jumps.size > 0 and np.median(jumps) > 0.5 * np.median(size[other])
+
+
+def _columns_overlap(xyz, bad):
+    """
+    How the last columns of a grid join the first, from the positions of cell centres
+    on a sphere. 0: they are neighbours, 1 or 2: that many columns are repeated, None:
+    they do not join, i.e. the grid does not go around the globe
+    """
+    n = xyz.shape[2]
+    if n < 8:
+        return None
+
+    def distance(a, b):
+        ok = ~bad[:, a] & ~bad[:, b]
+        if not ok.any():
+            return np.inf
+        return np.median(np.sqrt(((xyz[:, ok, a] - xyz[:, ok, b]) ** 2).sum(axis=0)))
+
+    step = distance(0, 1)
+    if not np.isfinite(step) or step == 0:
+        return None
+    for overlap in [1, 2]:
+        if distance(n - overlap, 0) < 0.1 * step:
+            return overlap
+    if 0.5 * step < distance(n - 1, 0) < 1.5 * step:
+        return 0
+    return None
+
+
+def _pad_grid(z, overlap, extrapolate=False):
+    """
+    Add a row or column to each side of the last two dimensions of z. Columns come from
+    the other side of grids that go around the globe. Otherwise the edges are repeated,
+    or, for positions, extrapolated
+    """
+    pad = [(0, 0)] * (z.ndim - 2)
+    kwargs = {"mode": "edge"}
+    if extrapolate:
+        kwargs = {"mode": "reflect", "reflect_type": "odd"}
+    if overlap is not None:
+        n = z.shape[-1]
+        z = np.concatenate([z[..., [n - overlap - 1]], z, z[..., [overlap]]], axis=-1)
+    else:
+        z = np.pad(z, pad + [(0, 0), (1, 1)], **kwargs)
+    return np.pad(z, pad + [(1, 1), (0, 0)], **kwargs)
+
+
+def _split_cells(size, n):
+    """
+    Centres of size cells after splitting each into n, as the padded index of the cell
+    centre before them, and the distance past it in cells
+    """
+    position = (np.arange(size * n) + 0.5) / n + 0.5
+    before = np.clip(np.floor(position + 1e-9).astype(int), 0, size)
+    return before, np.clip(position - before, 0, 1)
+
+
+def _interpolate(z, n):
+    """Bilinear interpolation of the padded grid z to the centres of cells split by n"""
+    j, dj = _split_cells(z.shape[-2] - 2, n)
+    i, di = _split_cells(z.shape[-1] - 2, n)
+    z = z[..., j, :] * (1 - dj[:, None]) + z[..., j + 1, :] * dj[:, None]
+    return z[..., i] * (1 - di) + z[..., i + 1] * di
+
+
+def _smooth_values(values, n, overlap=None, log=False):
+    """
+    Split each cell of a 2D grid into n x n cells, with values interpolated between
+    cell centres. Missing values are not used in this. The edge of the data stays
+    midway between cells with and without data, but its corners are rounded
+    """
+    valid = ~np.ma.getmaskarray(values)
+    values = np.ma.getdata(values).astype(float)
+    valid &= np.isfinite(values)
+    values = np.where(valid, values, 0.0)
+
+    groups = [valid]
+    if _zeros_are_land(values, valid):
+        # keep the edge between land and sea, instead of blending them
+        groups = [valid & (values != 0), valid & (values == 0)]
+    low, high = values[valid].min(), values[valid].max()
+    log = log and values[groups[0]].min() > 0
+
+    total = 0.0
+    best = 0.0
+    new = 0.0
+    for group in groups:
+        z = np.where(group, values, 1.0)
+        if log:
+            z = np.log(np.where(z > 0, z, 1.0))
+        z = np.where(group, z, 0.0)
+        weight = _interpolate(_pad_grid(group.astype(float), overlap), n)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            z = _interpolate(_pad_grid(z, overlap), n) / weight
+        if log and group is groups[0]:
+            z = np.exp(z)
+        elif log:
+            z = np.zeros(z.shape)
+        new = np.where(weight > best, z, new)
+        best = np.maximum(weight, best)
+        total = total + weight
+
+    # cells without a neighbour would become small diamonds, so keep them whole
+    near = _pad_grid(valid, overlap)
+    alone = valid & ~(
+        near[:-2, 1:-1] | near[2:, 1:-1] | near[1:-1, :-2] | near[1:-1, 2:]
+    )
+    show = total >= 0.5 - 1e-9
+    if alone.any():
+        show |= np.repeat(np.repeat(alone, n, axis=0), n, axis=1)
+    return np.ma.masked_array(np.clip(new, low, high), ~show)
+
+
+def _stray_coords(xyz, bad):
+    """
+    Cells whose centre is far from the centres of all the cells next to them, compared
+    with the usual distance nearby, i.e. the coordinates in the file are wrong. Blending
+    positions with these would stretch the cells around them across the map
+    """
+    ok = ~bad
+    step = {}
+    for axis in [0, 1]:
+        a = [slice(None)] * 2
+        b = [slice(None)] * 2
+        a[axis] = slice(None, -1)
+        b[axis] = slice(1, None)
+        a, b = tuple(a), tuple(b)
+        d = np.sqrt(((xyz[(slice(None),) + a] - xyz[(slice(None),) + b]) ** 2).sum(axis=0))
+        d = np.where(ok[a] & ok[b], d, np.nan)
+        for side, where in [(-1, b), (1, a)]:
+            step[axis, side] = np.full(bad.shape, np.nan)
+            step[axis, side][where] = d
+    steps = np.stack(list(step.values()))
+    count = np.isfinite(steps).sum(axis=0)
+    nearest = np.min(np.where(np.isfinite(steps), steps, np.inf), axis=0)
+    # the usual distance is the largest of the shortest steps of the cells next to this one
+    around = np.pad(np.where(np.isfinite(nearest), nearest, 0.0), 1)
+    usual = np.max(
+        [around[:-2, 1:-1], around[2:, 1:-1], around[1:-1, :-2], around[1:-1, 2:]], axis=0
+    )
+    return ok & (count >= 2) & (usual > 0) & (nearest > 5 * usual)
+
+
+def _smooth_curvilinear(lon, lat, values, n, log=False):
+    """Split the cells of a curvilinear grid into n x n. See _smooth_values"""
+    bad = np.ma.getmaskarray(lon) | np.ma.getmaskarray(lat)
+    x = np.radians(np.ma.filled(lon, 0.0).astype(float))
+    y = np.radians(np.ma.filled(lat, 0.0).astype(float))
+    # positions on a sphere, so that longitudes can wrap and cells can be next to a pole
+    xyz = np.stack([np.cos(y) * np.cos(x), np.cos(y) * np.sin(x), np.sin(y)])
+    bad = bad | _stray_coords(xyz, bad)
+    if bad.any():
+        xyz = np.stack(
+            _fill_positions(xyz[0], xyz[1], bad) + _fill_positions(xyz[2], xyz[2], bad)[:1]
+        )
+    overlap = _columns_overlap(xyz, bad)
+    values = _smooth_values(np.ma.masked_where(bad, values), n, overlap, log)
+    x, y, z = _interpolate(_pad_grid(xyz, overlap, extrapolate=True), n)
+    lon = np.degrees(np.arctan2(y, x))
+    lat = np.degrees(np.arctan2(z, np.hypot(x, y)))
+    return np.ma.masked_array(lon), np.ma.masked_array(lat), values
+
+
+def _smooth_regular(lon, lat, values, n, log=False):
+    """Split the cells of a regular grid, with 1D lon and lat, into n x n"""
+    lon = np.ma.filled(lon, np.nan).astype(float)
+    lat = np.ma.filled(lat, np.nan).astype(float)
+    spacing = np.median(np.diff(lon))
+    overlap = None
+    for k in [0, 1]:
+        if abs(abs(lon[-1] - lon[0] + (1 - k) * spacing) - 360) < 0.01 * abs(spacing):
+            overlap = k
+    values = _smooth_values(values, n, overlap, log)
+
+    def split(z):
+        z = np.pad(z, 1, mode="reflect", reflect_type="odd")
+        before, d = _split_cells(z.size - 2, n)
+        return z[before] * (1 - d) + z[before + 1] * d
+
+    lon = split(lon)
+    lat = split(lat)
+    # cells centred on a pole reach past it
+    ok = np.abs(lat) < 90
+    return lon, lat[ok], values[ok]
+
+
+def _smooth_factor(ax, proj, lon, lat, scale):
+    """
+    Number of cells to split each cell into, in both directions, so that cells are about
+    the size of a pixel. 1 if they already are. lon and lat are 2D cell centres, and
+    scale is the number of output pixels per pixel of the figure
+    """
+    shape = lon.shape
+    if min(shape) < 3:
+        return 1
+    # a sample of cells is enough
+    j = np.unique(np.linspace(0, shape[0] - 2, 300).astype(int))
+    i = np.unique(np.linspace(0, shape[1] - 2, 300).astype(int))
+
+    def position(dj, di):
+        at = np.ix_(j + dj, i + di)
+        x = np.ma.filled(np.ma.asarray(lon[at]).astype(float), np.nan)
+        y = np.ma.filled(np.ma.asarray(lat[at]).astype(float), np.nan)
+        ok = np.isfinite(x) & np.isfinite(y)
+        xy = proj.transform_points(
+            ccrs.PlateCarree(), np.where(ok, x, 0.0), np.where(ok, y, 0.0)
+        )[..., :2]
+        xy[~ok | ~np.isfinite(xy).all(axis=-1)] = np.nan
+        return xy
+
+    centre = position(0, 0)
+    if ax.get_autoscale_on():
+        with np.errstate(invalid="ignore"):
+            x_size, y_size = np.nanmax(centre, axis=(0, 1)) - np.nanmin(centre, axis=(0, 1))
+        use = np.ones(centre.shape[:2], dtype=bool)
+    else:
+        (x_0, x_1), (y_0, y_1) = ax.get_xlim(), ax.get_ylim()
+        x_size, y_size = abs(x_1 - x_0), abs(y_1 - y_0)
+        with np.errstate(invalid="ignore"):
+            use = (centre[..., 0] >= min(x_0, x_1)) & (centre[..., 0] <= max(x_0, x_1))
+            use &= (centre[..., 1] >= min(y_0, y_1)) & (centre[..., 1] <= max(y_0, y_1))
+    if not (x_size > 0 and y_size > 0):
+        return 1
+    pixels = scale * min(ax.bbox.width / x_size, ax.bbox.height / y_size)
+
+    size = 0
+    for dj, di in [(0, 1), (1, 0)]:
+        step = np.hypot(*np.moveaxis(position(dj, di) - centre, -1, 0))[use]
+        step = step[np.isfinite(step)]
+        if step.size > 0:
+            size = max(size, np.median(step) * pixels)
+    if size < 1.5:
+        return 1
+    # an odd number keeps the exact value at the centre of each cell
+    n = 2 * ceil((size - 1) / 2) + 1
+    while n > 1 and n**2 * shape[0] * shape[1] > MAX_SMOOTH_CELLS:
+        n -= 2
+    return n
+
+
+def _set_extent(ax, extent):
+    """
+    Show the area between two longitudes and two latitudes: west, east, south, north.
+    set_extent of cartopy joins the corners by great circles, so that wide areas reach
+    too far towards the poles, and areas that go around the globe have no width
+    """
+    west, east, south, north = [float(x) for x in extent]
+    if east < west:
+        # across the antimeridian, e.g. from 170 to -170
+        east += 360
+    east = min(east, west + 360)
+
+    # the area is followed in strips of up to 5 degrees, which are split at the
+    # longitude where the projection cuts the globe open
+    proj = ax.projection
+    centre = proj.proj4_params.get("lon_0", 0)
+    if isinstance(proj, ccrs.PlateCarree):
+        centre = proj.proj4_params.get("pm", centre)
+    cut = float(centre) + 180
+    cut += 360 * np.ceil((west - cut) / 360)
+    edges = np.linspace(west, east, max(1, int(np.ceil((east - west) / 5))) + 1)
+    cuts = np.array([x for x in (cut, cut + 360) if x <= east])
+    edges = np.unique(np.concatenate([edges, cuts]))
+    # a point per degree along the sides, as they can be curved
+    side = np.linspace(south, north, int(np.ceil(abs(north - south))) + 1)
+    bounds = []
+    for x0, x1 in zip(edges[:-1], edges[1:]):
+        # a side on the cut could be drawn at either edge of the map
+        if x0 in cuts:
+            x0 += 1e-6
+        if x1 in cuts:
+            x1 -= 1e-6
+        if x1 <= x0:
+            continue
+        shift = 360 * np.floor((0.5 * (x0 + x1) + 180) / 360)
+        x0, x1 = x0 - shift, x1 - shift
+        strip = LineString(
+            [(x0, y) for y in side] + [(x1, y) for y in side[::-1]] + [(x0, south)]
+        )
+        strip = proj.project_geometry(strip, ccrs.PlateCarree()).bounds
+        # parts that the projection cannot show have no bounds
+        if len(strip) == 4 and np.isfinite(strip).all():
+            bounds.append(strip)
+    if len(bounds) == 0:
+        raise ValueError(f"extent {list(extent)} cannot be shown with this projection")
+
+    x0, y0, x1, y1 = np.transpose(bounds)
+    x_limits = np.array([x0.min(), x1.max()])
+    # up to the edges of the map
+    for edge in proj.x_limits:
+        x_limits[np.isclose(x_limits, edge, rtol=1e-6)] = edge
+    ax.set_xlim(*x_limits)
+    ax.set_ylim(y0.min(), y1.max())
+
+
+def _crop_to_view(ax, proj, lon, lat, rows_only=False):
+    """
+    Slices of the rows and columns of 2D cell centres lon and lat that are in the view
+    of the map, with a margin. Everything, if the view is not set yet
+    """
+    everything = (slice(None), slice(None))
+    if ax.get_autoscale_on():
+        return everything
+    step = [max(1, n // 1000) for n in lon.shape]
+    xy = proj.transform_points(
+        ccrs.PlateCarree(),
+        np.ma.filled(lon[:: step[0], :: step[1]], np.nan).astype(float),
+        np.ma.filled(lat[:: step[0], :: step[1]], np.nan).astype(float),
+    )
+    with np.errstate(invalid="ignore"):
+        inside = (xy[..., 0] >= min(ax.get_xlim())) & (xy[..., 0] <= max(ax.get_xlim()))
+        inside &= (xy[..., 1] >= min(ax.get_ylim())) & (xy[..., 1] <= max(ax.get_ylim()))
+    if not inside.any():
+        return everything
+    view = []
+    for axis in [0, 1]:
+        used = np.where(inside.any(axis=1 - axis))[0] * step[axis]
+        margin = 3 * step[axis]
+        view.append(slice(max(used[0] - margin, 0), used[-1] + margin + 1))
+    if rows_only:
+        view[1] = slice(None)
+    return tuple(view)
+
+
 def pub_plot(
     ds,
     var=None,
@@ -729,6 +1124,7 @@ def pub_plot(
     dpi = "figure",
     font = None,
     grid_labels = True,
+    smooth = True,
     **kwargs,
 ):
     """
@@ -750,6 +1146,7 @@ def pub_plot(
         more than one variable.
     extent: list
         [lon_min, lon_max, lat_min, lat_max] in degrees, e.g. [-15, 10, 45, 62].
+        Areas across the antimeridian can be given as e.g. [170, -170, -45, -30].
         Default: the full extent of the data (the whole globe for global data).
     title: str
         Plot title. Supports matplotlib mathtext, e.g. "CO$_2$ flux".
@@ -848,6 +1245,15 @@ def pub_plot(
     grid_labels: bool
         Show the lon/lat labels around the edges of the map. Set to False to
         hide them. Default True.
+    smooth: bool
+        If True (default), colours are blended between the centres of grid cells
+        that are large enough to see, and the edges of the data are rounded, so
+        that coarse grids look smooth. Colours at cell centres, and the colour
+        scale, are the same as without smoothing. Grids with cells smaller than
+        about 1.5 pixels are not changed, and nor are integers, masks or
+        unstructured grids. The smoothed map is an image in formats such as .pdf
+        and .svg, saved with at least 300 dots per inch. False: draw every grid
+        cell in one colour, which shows the grid itself.
     **kwargs:
         fig and gs: draw into an existing matplotlib figure, and optionally a
         GridSpec cell, to build multi-panel figures, e.g.
@@ -887,6 +1293,9 @@ def pub_plot(
     if not isinstance(grid_labels, bool):
         raise TypeError("grid_labels must be True or False")
 
+    if not isinstance(smooth, bool):
+        raise TypeError("smooth must be True or False")
+
     if scale not in ["auto", "low", "medium", "high"]:
         text = ",".join(["low", "medium", "high", "auto"])
         raise ValueError(f"scale is '{scale}'. It should be one of {text}!")
@@ -916,6 +1325,7 @@ def pub_plot(
         "grid_colour",
         "grid_labels",
         "legend_position",
+        "smooth",
     ]
 
     n_rows = 1
@@ -938,6 +1348,8 @@ def pub_plot(
 
     # internal: used by panel_plot to get the axes and mappable back
     panel = kwargs.pop("_panel", False)
+    # internal: the file and resolution that panel_plot saves the figure with
+    panel_out = kwargs.pop("_out", (None, "figure"))
 
     for kk in kwargs:
         fixed = False
@@ -1050,23 +1462,23 @@ def pub_plot(
     # read the coordinates. Mesh connectivity may only be in the original files
     var_name = u if quiver else ds1.variables[0]
     try:
-        grid = _find_coords(ds1[0], var_name, mesh_files=source_files)
+        coords = _find_coords(ds1[0], var_name, mesh_files=source_files)
     except ValueError:
         # CDO drops coordinates it does not recognise (e.g. on some unstructured
         # meshes), so use the original file's, if they match the data
         if len(source_files) == 0 or source_files[0] == ds1[0]:
             raise
-        grid = _find_coords(source_files[0], var_name)
+        coords = _find_coords(source_files[0], var_name)
         with Dataset(ds1[0]) as nc_file:
             n_values = np.prod([n for n in nc_file.variables[var_name].shape if n > 1])
-        n_coords = grid["lon"].size
-        if grid["kind"] == "regular":
-            n_coords = n_coords * grid["lat"].size
+        n_coords = coords["lon"].size
+        if coords["kind"] == "regular":
+            n_coords = n_coords * coords["lat"].size
         if n_values != n_coords:
             raise
-    lon = grid["lon"]
-    lat = grid["lat"]
-    grid_kind = grid["kind"]
+    lon = coords["lon"]
+    lat = coords["lat"]
+    grid_kind = coords["kind"]
 
     if grid_kind != "regular":
         # mask unusable coordinates, and use -180 to 180 longitudes, or 0 to 360
@@ -1096,8 +1508,16 @@ def pub_plot(
             proj = ccrs.PlateCarree()
         else:
             if (lon.max() - lon.min()) < 200:
+                # the cone has to open towards the hemisphere of the data. The default one
+                # leaves out everything south of 30S
+                parallels, cutoff = (33, 45), -30
+                if lat.min() < 0:
+                    parallels, cutoff = (-33, -45), 30
                 proj = ccrs.LambertConformal(
-                    central_longitude=np.mean(lon), central_latitude=np.mean(lat)
+                    central_longitude=np.mean(lon),
+                    central_latitude=np.mean(lat),
+                    standard_parallels=parallels,
+                    cutoff=cutoff,
                 )
             elif not globe and lat.min() > 0:
                 # polar regions, e.g. the Arctic
@@ -1142,9 +1562,8 @@ def pub_plot(
                     float(np.min(lon)),
                     float(np.max(lat)),
                 )
-                / haversine(
+                / _map_width(
                     float(np.min(lon)),
-                    0.4 * float(np.min(lat) + np.max(lat)),
                     float(np.max(lon)),
                     0.4 * float(np.min(lat) + np.max(lat)),
                 )
@@ -1171,6 +1590,8 @@ def pub_plot(
     if not quiver:
         with Dataset(ds1[0]) as input_file:
             values = input_file.variables[ds1.variables[0]][:].squeeze()
+        # the colours of classes, masks and counts should not be blended
+        smooth = smooth and np.issubdtype(values.dtype, np.floating)
 
         if grid_kind != "regular":
             # hide values at unusable coordinates
@@ -1232,7 +1653,7 @@ def pub_plot(
     # set the extension of the actual domain (i.e. the lat lon limits)
     # notice how the range is larger than the actual domain. this is due because with the chosen projection a larger canvas is needed to encompass the whole domain
     if extent is not None:
-        ax.set_extent(extent)
+        _set_extent(ax, extent)
 
     # plot the map. the critical bit is the "transform" option, where the projection of the data is specified. In this case spherical coordinates
     # the shading option is to let pcolormesh understand that the coordinates passed are the cell centre, see https://matplotlib.org/stable/gallery/images_contours_and_fields/pcolormesh_grids.html
@@ -1344,9 +1765,44 @@ def pub_plot(
                 vmax = max(abs(vmin), abs(vmax))
                 vmin = -vmax
 
+        # split large cells into smaller ones, with colours blended between their centres
+        n_split = 1
+        if smooth and grid_kind in ["curvilinear", "regular"] and values.ndim == 2:
+            if values.shape == lon.shape and np.ma.count(np.ma.masked_invalid(values)) > 0:
+                output = panel_out if panel else (out, dpi)
+                scaling = _output_dpi(fig, *output) / fig.dpi
+                full_circle = grid_kind == "regular" and np.ptp(lon) > 340
+                view = _crop_to_view(ax, proj, lon, lat, rows_only=full_circle)
+                n_split = _smooth_factor(ax, proj, lon[view], lat[view], scaling)
+                if n_split > 1 and _is_categorical(values):
+                    n_split = 1
+        log = isinstance(norm, mpl.colors.LogNorm)
+
+        if n_split > 1:
+            lon_plot, lat_plot, values_plot = lon[view], lat[view], values[view]
+            if grid_kind == "curvilinear":
+                lon_plot, lat_plot, values_plot = _smooth_curvilinear(
+                    lon_plot, lat_plot, values_plot, n_split, log
+                )
+            else:
+                lon_1d, lat_1d, values_plot = _smooth_regular(
+                    lon_1d[view[1]], lat_1d[view[0]], values_plot, n_split, log
+                )
+                lon_plot, lat_plot = np.meshgrid(lon_1d, lat_1d)
+        else:
+            lon_plot, lat_plot, values_plot = lon, lat, values
+
         if grid_kind == "curvilinear":
             im = _curvilinear_mesh(
-                ax, proj, lon, lat, values, cmap=colours, norm=norm, vmin=vmin, vmax=vmax
+                ax,
+                proj,
+                lon_plot,
+                lat_plot,
+                values_plot,
+                cmap=colours,
+                norm=norm,
+                vmin=vmin,
+                vmax=vmax,
             )
         elif grid_kind == "unstructured":
             im = _unstructured_cells(
@@ -1354,8 +1810,8 @@ def pub_plot(
                 proj,
                 lon,
                 lat,
-                grid["lon_bnds"],
-                grid["lat_bnds"],
+                coords["lon_bnds"],
+                coords["lat_bnds"],
                 values,
                 cmap=colours,
                 norm=norm,
@@ -1368,7 +1824,7 @@ def pub_plot(
                 proj,
                 lon,
                 lat,
-                grid["triangles"],
+                coords["triangles"],
                 values,
                 cmap=colours,
                 norm=norm,
@@ -1376,13 +1832,13 @@ def pub_plot(
                 vmax=vmax,
             )
         else:
-            split = _split_antimeridian(lon_1d, lat_1d, values)
+            split = _split_antimeridian(lon_1d, lat_1d, values_plot)
             if split is not None:
-                lon_edges, lat_edges, values = split
+                lon_edges, lat_edges, values_plot = split
                 im = ax.pcolormesh(
                     lon_edges,
                     lat_edges,
-                    values,
+                    values_plot,
                     cmap=colours,
                     transform=data_crs,
                     shading="flat",
@@ -1392,9 +1848,9 @@ def pub_plot(
                 )
             else:
                 im = ax.pcolormesh(
-                    lon,
-                    lat,
-                    values,
+                    lon_plot,
+                    lat_plot,
+                    values_plot,
                     cmap=colours,
                     transform=data_crs,
                     shading="nearest",
@@ -1402,6 +1858,18 @@ def pub_plot(
                     vmin=vmin,
                     vmax=vmax,
                 )
+
+        if n_split > 1:
+            # the many small cells would make very large .pdf and .svg files
+            for cells in ax.collections:
+                cells.set_rasterized(True)
+            if grid_kind == "curvilinear" and ax.get_autoscale_on():
+                # the map covers the same area as without smoothing
+                x, y, _ = _projected_corners(proj, lon, lat)
+                ax.dataLim.set_points(np.array([[x.min(), y.min()], [x.max(), y.max()]]))
+                im.sticky_edges.x[:] = [x.min(), x.max()]
+                im.sticky_edges.y[:] = [y.min(), y.max()]
+                ax.autoscale_view()
 
     # add coastline and land colour. More options, including about resolution of coastline, colour and so on can be found here
     # https://scitools.org.uk/cartopy/docs/v0.14/matplotlib/feature_interface.html
@@ -1574,8 +2042,8 @@ def pub_plot(
 
     if out is not None:
         print("saving as file")
-        plt.savefig(out, dpi = dpi)
-        plt.savefig(out, dpi = dpi)
+        _save_figure(plt.gcf(), out, dpi)
+        _save_figure(plt.gcf(), out, dpi)
 
     if panel:
         return ax, im
@@ -1663,6 +2131,7 @@ def panel_plot(
     breaks=None,
     dpi="figure",
     font=None,
+    smooth=True,
     **kwargs,
 ):
     """
@@ -1736,7 +2205,7 @@ def panel_plot(
         a matplotlib size name such as "large".
     colours, norm:
         Colour map and colour normalisation. See pub_plot.
-    var, extent, land, projection, coast, scale, grid, grid_colour, grid_labels:
+    var, extent, land, projection, coast, scale, grid, grid_colour, grid_labels, smooth:
         One value for every panel, or a list of one value per panel, with a
         shared colour bar or without, e.g. var=["chl", "chlor_a"]. See pub_plot.
     **kwargs:
@@ -1814,6 +2283,7 @@ def panel_plot(
             ("robust", robust),
             ("breaks", breaks),
             ("font", font),
+            ("smooth", smooth),
         ]
     }
 
@@ -1885,6 +2355,9 @@ def panel_plot(
         try:
             if first_extent is not None:
                 lon_span = first_extent[1] - first_extent[0]
+                if lon_span < 0:
+                    # across the antimeridian
+                    lon_span += 360
                 lat_span = first_extent[3] - first_extent[2]
                 mid_lat = 0.5 * (first_extent[2] + first_extent[3])
             else:
@@ -1925,7 +2398,7 @@ def panel_plot(
             name: args[name][i]
             for name in [
                 "var", "extent", "land", "colours", "norm", "projection", "coast",
-                "scale", "grid", "grid_colour", "grid_labels", "font",
+                "scale", "grid", "grid_colour", "grid_labels", "font", "smooth",
             ]
         }
         if shared_colourbar:
@@ -1951,6 +2424,7 @@ def panel_plot(
             fig=fig,
             gs=gs[i // ncol, i % ncol],
             _panel=True,
+            _out=(out, dpi),
             **kwargs,
         )
         axes.append(ax)
@@ -1993,4 +2467,4 @@ def panel_plot(
     fig.canvas.draw()
 
     if out is not None:
-        fig.savefig(os.path.expanduser(out), dpi=dpi)
+        _save_figure(fig, os.path.expanduser(out), dpi)
